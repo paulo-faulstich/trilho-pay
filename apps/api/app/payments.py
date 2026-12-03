@@ -41,6 +41,7 @@ def refund_json(row: sqlite3.Row) -> dict:
         "payment": row["payment_id"],
         "amount": row["amount"],
         "reason": row["reason"],
+        "created_by_key": row["created_by_key"],
         "created_at": row["created_at"],
     }
 

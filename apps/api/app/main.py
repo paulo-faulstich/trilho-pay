@@ -12,10 +12,11 @@ from typing import Annotated, Iterator
 
 from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import auth, db, events, idempotency, ledger, payments, webhooks
+from . import auth, db, events, idempotency, ledger, overview, payments, webhooks
 from .errors import ApiError, error_body, invalid, not_found
 from .ids import new_id, now
 
@@ -44,6 +45,24 @@ app = FastAPI(
 UNLOGGED = ("/healthz", "/docs", "/openapi.json", "/redoc")
 
 
+def write_request_log(row: tuple) -> None:
+    conn = db.connect()
+    try:
+        db.init(conn)
+        conn.execute(
+            """
+            INSERT INTO request_logs (id, method, path, status, api_key_id, idempotency_key,
+                                      replayed, resource_id, request_body, duration_ms, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            row,
+        )
+    except sqlite3.OperationalError:
+        pass  # logging must never fail a request
+    finally:
+        conn.close()
+
+
 @app.middleware("http")
 async def request_id_and_log(request: Request, call_next):
     """Gives every request an id and records it, failed requests included.
@@ -60,28 +79,16 @@ async def request_id_and_log(request: Request, call_next):
         return response
     state = request.state
     body = getattr(state, "log_body", None)
-    conn = db.connect()
-    try:
-        db.init(conn)
-        conn.execute(
-            """
-            INSERT INTO request_logs (id, method, path, status, api_key_id, idempotency_key,
-                                      replayed, resource_id, request_body, duration_ms, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                state.request_id, request.method, request.url.path, response.status_code,
-                getattr(state, "key_id", None), request.headers.get("Idempotency-Key"),
-                1 if response.headers.get("Idempotent-Replayed") else 0,
-                getattr(state, "resource_id", None),
-                json.dumps(body) if body is not None else None,
-                int((time.monotonic() - started) * 1000), now(),
-            ),
-        )
-    except sqlite3.OperationalError:
-        pass  # logging must never fail a request
-    finally:
-        conn.close()
+    row = (
+        state.request_id, request.method, request.url.path, response.status_code,
+        getattr(state, "key_id", None), request.headers.get("Idempotency-Key"),
+        1 if response.headers.get("Idempotent-Replayed") else 0,
+        getattr(state, "resource_id", None),
+        json.dumps(body) if body is not None else None,
+        int((time.monotonic() - started) * 1000), now(),
+    )
+    # In a worker thread: waiting for the write lock must not stall the event loop.
+    await run_in_threadpool(write_request_log, row)
     return response
 
 
@@ -101,11 +108,15 @@ async def validation_error(request: Request, exc: RequestValidationError):
     )
 
 
-def transaction() -> Iterator[sqlite3.Connection]:
-    """One transaction per request. Any error rolls every write back."""
+def transaction(request: Request) -> Iterator[sqlite3.Connection]:
+    """One transaction per request. Any error rolls every write back.
+
+    Reads take a snapshot and never wait. Writes take the write lock up front,
+    so two writers queue instead of failing halfway through.
+    """
     conn = db.connect()
     db.init(conn)
-    conn.execute("BEGIN IMMEDIATE")
+    conn.execute("BEGIN" if request.method == "GET" else "BEGIN IMMEDIATE")
     try:
         yield conn
         conn.execute("COMMIT")
@@ -328,8 +339,15 @@ def get_payment(payment_id: str, conn: Conn, key: CurrentKey):
     refunds = conn.execute(
         "SELECT * FROM refunds WHERE payment_id = ? ORDER BY seq", (payment_id,)
     ).fetchall()
+    key_names = {
+        r["id"]: {"name": r["name"], "kind": r["kind"]}
+        for r in conn.execute("SELECT id, name, kind FROM api_keys").fetchall()
+    }
     return payments.payment_json(row) | {
-        "refunds": [payments.refund_json(r) for r in refunds],
+        "created_by": key_names.get(row["created_by_key"]),
+        "refunds": [
+            payments.refund_json(r) | {"created_by": key_names.get(r["created_by_key"])} for r in refunds
+        ],
         "ledger": ledger.lines_for(conn, [payment_id] + [r["id"] for r in refunds]),
     }
 
@@ -487,3 +505,15 @@ def list_request_logs(
         }
 
     return page(rows, limit, to_json)
+
+
+@app.get("/v1/overview", tags=["Console"])
+def get_overview(conn: Conn, key: CurrentKey, tz: str = "UTC"):
+    """Numbers for the console. The daily chart is cut at midnight in the given time zone."""
+    auth.require_secret(key)
+    try:
+        return overview.build(conn, tz)
+    except Exception as exc:
+        if type(exc).__name__ == "ZoneInfoNotFoundError":
+            raise invalid("unknown_timezone", f"Unknown time zone: {tz}.", "tz") from exc
+        raise

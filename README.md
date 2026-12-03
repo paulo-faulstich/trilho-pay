@@ -16,19 +16,28 @@ A sandbox payments API for software platforms that take payments on behalf of th
 - Events for every state change, written in the same transaction as the change.
 - Signed webhooks with retries and backoff, a delivery log with every attempt, and resend.
 - A log of every API request, failed ones included.
+- A developer console: overview, payments with their ledger lines and webhook deliveries, refunds, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
 
 ## Run it
+
+Two terminals. The seed step fills the sandbox with a week of demo data for Studio Atlas, a fictional booking platform for fitness studios, and writes the console's keys to `apps/console/.env.local`.
 
 ```
 cd apps/api
 uv sync
-uv run python -m app.bootstrap        # prints a secret key once
+uv run python -m app.seed
 uv run uvicorn app.main:app --port 8417
 ```
 
-Interactive reference: http://127.0.0.1:8417/docs
+```
+cd apps/console
+npm install
+npm run dev
+```
 
-First payment in five minutes: [docs/quickstart.md](docs/quickstart.md)
+Console: http://127.0.0.1:3417. API reference: http://127.0.0.1:8417/docs.
+
+To use the API without the demo data, skip the seed and run `uv run python -m app.bootstrap`, which prints a secret key once. Then follow [docs/quickstart.md](docs/quickstart.md).
 
 ## Tests
 
@@ -39,4 +48,4 @@ uv run pytest
 
 ## Not built yet
 
-Payouts and settlement, the console, the MCP server, the eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.
+Payouts and settlement, the approval queue, the MCP server, the eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.

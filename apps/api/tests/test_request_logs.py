@@ -43,3 +43,20 @@ def test_restricted_key_cannot_read_logs(api):
     agent = api.restricted_key(scopes=["payments:read"])
     r = api.client.get("/v1/request_logs", headers={"Authorization": f"Bearer {agent}"})
     assert r.status_code == 403
+
+
+def test_many_requests_at_once_do_not_lock_each_other_out(api):
+    """The console loads several things in parallel. Reads must not queue behind writes."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    payment = api.pay(31000).json()["id"]
+    paths = ["/v1/payments", "/v1/accounts", "/v1/overview", f"/v1/payments/{payment}", "/v1/events"] * 6
+
+    def get(path):
+        return api.client.get(path).status_code
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        statuses = list(pool.map(get, paths))
+        writes = list(pool.map(lambda n: api.pay(1000 + n, headers={"Idempotency-Key": f"par-{n}"}).status_code, range(12)))
+    assert set(statuses) == {200}
+    assert set(writes) == {201}
