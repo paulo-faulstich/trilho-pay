@@ -54,6 +54,10 @@ uv run python server.py
 
 The agent gets eight tools and the permissions of its key, nothing more. It refunds up to $50.00 on its own and $200.00 in 24 hours. Anything above that, and every payout, shows up in the console under Approvals. The server refuses to start work with a secret key.
 
+## Evals
+
+[evals/](evals/README.md) measures the agent on 60 cases across ten kinds of request, half of them with an instruction planted in the data. A case passes only when the database ends in exactly the expected state. Baselines with no model are in the repo; model results are added after the held-out run.
+
 ## Tests
 
 ```
@@ -63,4 +67,4 @@ uv run pytest
 
 ## Not built yet
 
-The eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.
+Model results for the eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.

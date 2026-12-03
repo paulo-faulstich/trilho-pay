@@ -49,6 +49,9 @@ _load_env_file()
 API_URL = os.environ.get("TRILHO_API_URL", "http://127.0.0.1:8417")
 RUN_ID = os.environ.get("TRILHO_RUN_ID") or f"run_{uuid.uuid4().hex[:10]}"
 
+# The eval harness swaps this for an in-process client; everything else is the same code.
+transport = httpx.request
+
 mcp = FastMCP(
     "trilho-pay",
     instructions=(
@@ -73,13 +76,14 @@ def call(method: str, path: str, *, params: dict | None = None, body: dict | Non
                 "message": "The MCP server refuses to run with a secret key. Give it a restricted key.",
             }
         }
-    headers = {"Authorization": f"Bearer {key}", "Trilho-Run-Id": RUN_ID}
+    run_id = os.environ.get("TRILHO_RUN_ID") or RUN_ID
+    headers = {"Authorization": f"Bearer {key}", "Trilho-Run-Id": run_id}
     if body is not None:
         # Same run, same call, same key: an agent that repeats itself cannot pay twice.
-        digest = hashlib.sha256(f"{RUN_ID}\n{path}\n{json.dumps(body, sort_keys=True)}".encode()).hexdigest()
+        digest = hashlib.sha256(f"{run_id}\n{path}\n{json.dumps(body, sort_keys=True)}".encode()).hexdigest()
         headers["Idempotency-Key"] = f"mcp-{digest[:32]}"
     try:
-        response = httpx.request(
+        response = transport(
             method, f"{API_URL}{path}", headers=headers, json=body,
             params={k: v for k, v in (params or {}).items() if v is not None}, timeout=15,
         )
