@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
+import secrets
 import sqlite3
+import time
+from contextlib import asynccontextmanager
 from typing import Annotated, Iterator
 
 from fastapi import Depends, FastAPI, Header, Query, Request
@@ -10,11 +15,24 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import auth, db, idempotency, ledger, payments
+from . import auth, db, events, idempotency, ledger, payments, webhooks
 from .errors import ApiError, error_body, invalid, not_found
 from .ids import new_id, now
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Runs the webhook worker next to the API unless TRILHO_WORKER=0."""
+    worker = None
+    if os.environ.get("TRILHO_WORKER", "1") == "1":
+        worker = webhooks.Worker()
+        worker.start()
+    yield
+    if worker:
+        worker.stop()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Trilho Pay API",
     version="2026-12-01",
     description="Sandbox payments API for platforms. Simulated rails, no real money, no card data.",
@@ -23,11 +41,47 @@ app = FastAPI(
 
 # ---------------------------------------------------------------- plumbing
 
+UNLOGGED = ("/healthz", "/docs", "/openapi.json", "/redoc")
+
+
 @app.middleware("http")
-async def request_id(request: Request, call_next):
+async def request_id_and_log(request: Request, call_next):
+    """Gives every request an id and records it, failed requests included.
+
+    The log is written after the request, in its own transaction, so a
+    rolled-back request still leaves a trace. Response bodies are never
+    stored: a key creation response contains a secret.
+    """
     request.state.request_id = new_id("req", 12)
+    started = time.monotonic()
     response = await call_next(request)
     response.headers["Request-Id"] = request.state.request_id
+    if request.url.path.startswith(UNLOGGED):
+        return response
+    state = request.state
+    body = getattr(state, "log_body", None)
+    conn = db.connect()
+    try:
+        db.init(conn)
+        conn.execute(
+            """
+            INSERT INTO request_logs (id, method, path, status, api_key_id, idempotency_key,
+                                      replayed, resource_id, request_body, duration_ms, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                state.request_id, request.method, request.url.path, response.status_code,
+                getattr(state, "key_id", None), request.headers.get("Idempotency-Key"),
+                1 if response.headers.get("Idempotent-Replayed") else 0,
+                getattr(state, "resource_id", None),
+                json.dumps(body) if body is not None else None,
+                int((time.monotonic() - started) * 1000), now(),
+            ),
+        )
+    except sqlite3.OperationalError:
+        pass  # logging must never fail a request
+    finally:
+        conn.close()
     return response
 
 
@@ -62,11 +116,17 @@ def transaction() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
-Conn = Annotated[sqlite3.Connection, Depends(transaction)]
+# scope="function": the transaction commits when the route function returns,
+# before the response is sent. A client never sees a 201 for an uncommitted write.
+Conn = Annotated[sqlite3.Connection, Depends(transaction, scope="function")]
 
 
-def current_key(conn: Conn, authorization: Annotated[str | None, Header()] = None) -> auth.Key:
-    return auth.authenticate(conn, authorization)
+def current_key(
+    request: Request, conn: Conn, authorization: Annotated[str | None, Header()] = None
+) -> auth.Key:
+    key = auth.authenticate(conn, authorization)
+    request.state.key_id = key.id
+    return key
 
 
 CurrentKey = Annotated[auth.Key, Depends(current_key)]
@@ -74,6 +134,7 @@ IdemKey = Annotated[str | None, Header(alias="Idempotency-Key")]
 
 
 def run_idempotent(request: Request, conn, key, idem_header, path, body: dict, action) -> JSONResponse:
+    request.state.log_body = body
     idem_key = idempotency.require_key(idem_header)
     req_hash = idempotency.request_hash(path, body)
     stored = idempotency.lookup(conn, key.id, idem_key, req_hash)
@@ -86,6 +147,7 @@ def run_idempotent(request: Request, conn, key, idem_header, path, body: dict, a
         idempotency.store(conn, key.id, idem_key, req_hash, status, payload)
     if "error" in payload:
         payload["error"]["request_id"] = request.state.request_id
+    request.state.resource_id = payload.get("id") or payload.get("error", {}).get("payment", {}).get("id")
     return JSONResponse(payload, status_code=status, headers=headers)
 
 
@@ -117,6 +179,11 @@ class PaymentCreate(BaseModel):
     payment_method: str = Field(description="A test token such as pm_test_approved. Never a card number.")
     description: str | None = Field(default=None, max_length=500)
     metadata: dict[str, str] = Field(default_factory=dict)
+
+
+class WebhookEndpointCreate(BaseModel):
+    url: str = Field(max_length=2000)
+    enabled_events: list[str] = Field(default_factory=lambda: ["*"])
 
 
 class RefundCreate(BaseModel):
@@ -179,7 +246,9 @@ def create_account(body: AccountCreate, conn: Conn, key: CurrentKey):
         "INSERT INTO accounts (id, name, created_at) VALUES (?, ?, ?)",
         (account_id, body.name, now()),
     )
-    return account_json(conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone())
+    account = account_json(conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone())
+    events.emit(conn, "account.created", account)
+    return account
 
 
 @app.get("/v1/accounts", tags=["Accounts"])
@@ -273,3 +342,148 @@ def create_refund(request: Request, body: RefundCreate, conn: Conn, key: Current
         request, conn, key, idempotency_key, "/v1/refunds", body.model_dump(),
         lambda: payments.create_refund(conn, key, **body.model_dump()),
     )
+
+
+# ---------------------------------------------------------------- webhooks and events
+
+def endpoint_json(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "object": "webhook_endpoint",
+        "url": row["url"],
+        "enabled_events": json.loads(row["enabled_events"]),
+        "created_at": row["created_at"],
+    }
+
+
+@app.post("/v1/webhook_endpoints", status_code=201, tags=["Webhooks"])
+def create_webhook_endpoint(body: WebhookEndpointCreate, conn: Conn, key: CurrentKey):
+    """Register a URL to receive events. The signing secret is returned once."""
+    auth.require_secret(key)
+    if not body.url.startswith(("http://", "https://")):
+        raise invalid("invalid_url", "The URL must start with http:// or https://.", "url")
+    unknown = sorted(set(body.enabled_events) - events.EVENT_TYPES - {"*"})
+    if unknown:
+        raise invalid("unknown_event_type", "Unknown event types: " + ", ".join(unknown), "enabled_events")
+    endpoint_id = new_id("we")
+    signing_secret = "whsec_" + secrets.token_urlsafe(24)
+    conn.execute(
+        "INSERT INTO webhook_endpoints (id, url, signing_secret, enabled_events, created_at) VALUES (?, ?, ?, ?, ?)",
+        (endpoint_id, body.url, signing_secret, json.dumps(sorted(body.enabled_events)), now()),
+    )
+    row = conn.execute("SELECT * FROM webhook_endpoints WHERE id = ?", (endpoint_id,)).fetchone()
+    return endpoint_json(row) | {"signing_secret": signing_secret}
+
+
+@app.get("/v1/webhook_endpoints", tags=["Webhooks"])
+def list_webhook_endpoints(conn: Conn, key: CurrentKey):
+    auth.require_secret(key)
+    rows = conn.execute(
+        "SELECT * FROM webhook_endpoints WHERE deleted_at IS NULL ORDER BY created_at DESC"
+    ).fetchall()
+    return {"object": "list", "data": [endpoint_json(r) for r in rows], "has_more": False}
+
+
+@app.delete("/v1/webhook_endpoints/{endpoint_id}", tags=["Webhooks"])
+def delete_webhook_endpoint(endpoint_id: str, conn: Conn, key: CurrentKey):
+    """Stops deliveries to this endpoint. Past deliveries stay in the log."""
+    auth.require_secret(key)
+    row = conn.execute(
+        "SELECT * FROM webhook_endpoints WHERE id = ? AND deleted_at IS NULL", (endpoint_id,)
+    ).fetchone()
+    if row is None:
+        raise not_found("webhook endpoint", endpoint_id)
+    conn.execute("UPDATE webhook_endpoints SET deleted_at = ? WHERE id = ?", (now(), endpoint_id))
+    return {"id": endpoint_id, "object": "webhook_endpoint", "deleted": True}
+
+
+@app.get("/v1/events", tags=["Events"])
+def list_events(
+    conn: Conn,
+    key: CurrentKey,
+    resource: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    """Newest first. Filter by the id of a payment, refund or account."""
+    auth.require(key, "payments:read")
+    if resource:
+        rows = conn.execute(
+            "SELECT * FROM events WHERE resource_id = ? ORDER BY seq DESC LIMIT ?", (resource, limit + 1)
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM events ORDER BY seq DESC LIMIT ?", (limit + 1,)).fetchall()
+    return page(rows, limit, events.event_json)
+
+
+@app.get("/v1/webhook_deliveries", tags=["Webhooks"])
+def list_webhook_deliveries(
+    conn: Conn,
+    key: CurrentKey,
+    event: str | None = None,
+    status: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    """Each delivery with every attempt made so far."""
+    auth.require(key, "payments:read")
+    where, args = [], []
+    if event:
+        where.append("event_id = ?")
+        args.append(event)
+    if status:
+        where.append("status = ?")
+        args.append(status)
+    sql = "SELECT * FROM webhook_deliveries"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    rows = conn.execute(sql + " ORDER BY seq DESC LIMIT ?", (*args, limit + 1)).fetchall()
+    return page(rows, limit, lambda r: webhooks.delivery_json(conn, r))
+
+
+@app.post("/v1/webhook_deliveries/{delivery_id}/resend", tags=["Webhooks"])
+def resend_webhook_delivery(delivery_id: str, conn: Conn, key: CurrentKey):
+    """Queue this delivery again, whatever its status. The attempt log is kept."""
+    auth.require_secret(key)
+    row = conn.execute("SELECT * FROM webhook_deliveries WHERE id = ?", (delivery_id,)).fetchone()
+    if row is None:
+        raise not_found("webhook delivery", delivery_id)
+    conn.execute(
+        "UPDATE webhook_deliveries SET status = 'pending', attempts = 0, next_attempt_at = ? WHERE id = ?",
+        (now(), delivery_id),
+    )
+    row = conn.execute("SELECT * FROM webhook_deliveries WHERE id = ?", (delivery_id,)).fetchone()
+    return webhooks.delivery_json(conn, row)
+
+
+@app.get("/v1/request_logs", tags=["Request logs"])
+def list_request_logs(
+    conn: Conn,
+    key: CurrentKey,
+    resource: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    """Every API request, newest first. Request bodies are kept; responses are not."""
+    auth.require_secret(key)
+    if resource:
+        rows = conn.execute(
+            "SELECT * FROM request_logs WHERE resource_id = ? ORDER BY seq DESC LIMIT ?", (resource, limit + 1)
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM request_logs ORDER BY seq DESC LIMIT ?", (limit + 1,)).fetchall()
+
+    def to_json(r: sqlite3.Row) -> dict:
+        return {
+            "id": r["id"],
+            "object": "request_log",
+            "method": r["method"],
+            "path": r["path"],
+            "status": r["status"],
+            "api_key": r["api_key_id"],
+            "idempotency_key": r["idempotency_key"],
+            "replayed": bool(r["replayed"]),
+            "resource": r["resource_id"],
+            "request_body": json.loads(r["request_body"]) if r["request_body"] else None,
+            "duration_ms": r["duration_ms"],
+            "created_at": r["created_at"],
+        }
+
+    return page(rows, limit, to_json)

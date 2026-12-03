@@ -6,7 +6,7 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from . import ledger, processor
+from . import events, ledger, processor
 from .auth import Key
 from .errors import ApiError, invalid, not_found
 from .ids import new_id, now
@@ -114,6 +114,8 @@ def create_payment(
             ],
         )
     body = payment_json(conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone())
+    if outcome.status != "processing":
+        events.emit(conn, f"payment.{outcome.status}", body)
     if outcome.status == "failed":
         # A decline is a result, not a malformed request: it is recorded and replayable.
         return 402, {
@@ -207,4 +209,6 @@ def create_refund(
             (ledger.CUSTOMER_FUNDS, "credit", amount),
         ],
     )
-    return 201, refund_json(conn.execute("SELECT * FROM refunds WHERE id = ?", (refund_id,)).fetchone())
+    body = refund_json(conn.execute("SELECT * FROM refunds WHERE id = ?", (refund_id,)).fetchone())
+    events.emit(conn, "refund.created", body)
+    return 201, body

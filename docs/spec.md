@@ -1,6 +1,6 @@
 # Trilho Pay: payments API platform (spec)
 
-**Status:** 3 Dec 2026. Step 1 of the build order is in the repo (ledger, payments, refunds, idempotency, API keys, tests). Console look: `docs/design.md`. Sandbox only: no real money, no card data, no connection to a card network or bank.
+**Status:** 3 Dec 2026. Steps 1 and 2 of the build order are in the repo (ledger, payments, refunds, idempotency, API keys, events, signed webhooks with retries, request logs, tests). Console look: `docs/design.md`. Sandbox only: no real money, no card data, no connection to a card network or bank.
 
 ## 1. What this is
 
@@ -69,9 +69,10 @@ The question it tests: **can a payments API be handed to an AI agent without giv
 
 ## 6. Webhooks
 
-- Events: `payment.succeeded`, `payment.failed`, `refund.created`, `payout.requested`, `payout.paid`, `account.updated`.
+- Events: `account.created`, `payment.succeeded`, `payment.failed`, `refund.created` today; `payout.requested` and `payout.paid` come with payouts.
+- An event and its pending deliveries are written in the same transaction as the change (a transactional outbox). A worker sends them, so nothing is sent from inside a request.
 - Signature: HMAC-SHA256 over timestamp and body, sent in a header. The quickstart includes the verification code and a five-minute tolerance.
-- Retries with growing intervals, up to 8 attempts, then the delivery is marked failed.
+- Up to 8 attempts, waiting 10 s, 1 min, 5 min, 30 min, 2 h, 6 h and 12 h between them, then the delivery is marked failed.
 - The console shows each attempt with its response, and can resend.
 - Delivery is at least once, so the event id is the deduplication key. The docs say so.
 
