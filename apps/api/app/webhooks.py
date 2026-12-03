@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
-from . import db
+from . import db, payments
 from .events import event_json
 
 # Wait before attempt 2, 3, ... 8. After the eighth attempt the delivery fails.
@@ -166,7 +166,7 @@ def delivery_json(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
 
 
 class Worker(threading.Thread):
-    """Polls the outbox. One thread is enough for a sandbox."""
+    """Sends due webhooks every second and settles due payments every 30. One thread is enough for a sandbox."""
 
     def __init__(self, interval: float = 1.0) -> None:
         super().__init__(daemon=True, name="webhook-worker")
@@ -176,10 +176,20 @@ class Worker(threading.Thread):
     def run(self) -> None:
         conn = db.connect()
         db.init(conn)
+        tick = 0
         try:
             while not self._halt.is_set():
                 try:
                     deliver_due(conn)
+                    if tick % 30 == 0:
+                        conn.execute("BEGIN IMMEDIATE")
+                        try:
+                            payments.settle_due(conn)
+                            conn.execute("COMMIT")
+                        except BaseException:
+                            conn.execute("ROLLBACK")
+                            raise
+                    tick += 1
                 except sqlite3.OperationalError:
                     pass  # database busy; try again on the next tick
                 self._halt.wait(self.interval)

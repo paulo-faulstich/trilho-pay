@@ -114,6 +114,18 @@ def main() -> None:
         except Exception:
             pass  # the agent hit its daily limit in the simulated past; skip
 
+    # Settle everything older than two days, then pay the older studios out twice.
+    for days_ago in (4, 2, 0):
+        moment = end - timedelta(days=days_ago, hours=6 if days_ago else 0)
+        ids.set_clock(moment)
+        payments.settle_due(conn, moment)
+        if days_ago:
+            for account_id, _, joined in accounts[:4]:
+                try:
+                    payments.create_payout(conn, key, account=account_id, amount=None)
+                except Exception:
+                    pass  # nothing available for this studio yet
+
     # The endpoint is registered last, so the history above has no real deliveries.
     ids.set_clock(start - timedelta(days=25))
     endpoint_id = new_id("we")
@@ -158,9 +170,9 @@ def main() -> None:
         print(console_key)
     counts = conn.execute(
         "SELECT (SELECT COUNT(*) FROM payments) AS p, (SELECT COUNT(*) FROM refunds) AS r, "
-        "(SELECT COUNT(*) FROM accounts) AS a"
+        "(SELECT COUNT(*) FROM accounts) AS a, (SELECT COUNT(*) FROM payouts) AS o"
     ).fetchone()
-    print(f"Seeded {counts['a']} accounts, {counts['p']} payments and {counts['r']} refunds.")
+    print(f"Seeded {counts['a']} accounts, {counts['p']} payments, {counts['r']} refunds and {counts['o']} payouts.")
 
 
 if __name__ == "__main__":

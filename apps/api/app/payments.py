@@ -31,6 +31,7 @@ def payment_json(row: sqlite3.Row) -> dict:
         "description": row["description"],
         "metadata": json.loads(row["metadata"]),
         "created_at": row["created_at"],
+        "settled_at": row["settled_at"],
     }
 
 
@@ -188,6 +189,8 @@ def create_refund(
                 "amount",
             )
 
+    # Before settlement the money is still pending; after it, it is available.
+    merchant_side = ledger.merchant_available if row["settled_at"] else ledger.merchant_pending
     refund_id = new_id("re")
     conn.execute(
         "INSERT INTO refunds (id, payment_id, amount, reason, created_by_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -206,10 +209,95 @@ def create_refund(
         "refund",
         refund_id,
         [
-            (ledger.merchant_pending(row["account_id"]), "debit", amount),
+            (merchant_side(row["account_id"]), "debit", amount),
             (ledger.CUSTOMER_FUNDS, "credit", amount),
         ],
     )
     body = refund_json(conn.execute("SELECT * FROM refunds WHERE id = ?", (refund_id,)).fetchone())
     events.emit(conn, "refund.created", body)
+    return 201, body
+
+
+# ---------------------------------------------------------------- settlement
+
+SETTLEMENT_DELAY = timedelta(days=2)
+
+
+def settle_due(conn: sqlite3.Connection, now_dt: datetime | None = None) -> int:
+    """Move what each payment still owes its merchant from pending to available.
+
+    Runs two days after the payment. Each payment settles exactly once. If
+    refunds already took more than the merchant's share (the fee is not
+    returned), the shortfall moves too, so pending ends at zero for it.
+    """
+    now_dt = now_dt or datetime.now(timezone.utc)
+    cutoff = (now_dt - SETTLEMENT_DELAY).isoformat(timespec="milliseconds")
+    due = conn.execute(
+        """
+        SELECT id, account_id, amount, fee, amount_refunded FROM payments
+        WHERE settled_at IS NULL AND created_at <= ?
+          AND status IN ('succeeded', 'partially_refunded', 'refunded')
+        ORDER BY seq
+        """,
+        (cutoff,),
+    ).fetchall()
+    stamp = now_dt.isoformat(timespec="milliseconds")
+    for row in due:
+        owed = row["amount"] - row["fee"] - row["amount_refunded"]
+        pending = ledger.merchant_pending(row["account_id"])
+        available = ledger.merchant_available(row["account_id"])
+        if owed > 0:
+            ledger.post(conn, "settlement", row["id"], [(pending, "debit", owed), (available, "credit", owed)])
+        elif owed < 0:
+            ledger.post(conn, "settlement", row["id"], [(available, "debit", -owed), (pending, "credit", -owed)])
+        conn.execute("UPDATE payments SET settled_at = ? WHERE id = ?", (stamp, row["id"]))
+    return len(due)
+
+
+# ---------------------------------------------------------------- payouts
+
+def payout_json(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "object": "payout",
+        "account": row["account_id"],
+        "amount": row["amount"],
+        "status": row["status"],
+        "created_by_key": row["created_by_key"],
+        "created_at": row["created_at"],
+    }
+
+
+def create_payout(conn: sqlite3.Connection, key: Key, *, account: str, amount: int | None) -> tuple[int, dict]:
+    """Send an account's available balance to its bank. The bank is simulated,
+    so a payout is paid as soon as it is created."""
+    if conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account,)).fetchone() is None:
+        raise not_found("account", account)
+    if key.kind != "secret":
+        raise ApiError(
+            403, "limit_error", "payout_needs_approval",
+            "A restricted key cannot send a payout on its own. A person has to approve it.",
+        )
+    available = ledger.credit_balance(conn, ledger.merchant_available(account))
+    if amount is None:
+        amount = available
+    if amount <= 0:
+        raise invalid("nothing_to_pay_out", "This account has no available balance to pay out.", "amount")
+    if amount > available:
+        raise invalid(
+            "insufficient_balance",
+            f"Only {available} cents are available. Pending funds cannot be paid out yet.",
+            "amount",
+        )
+    payout_id = new_id("po")
+    conn.execute(
+        "INSERT INTO payouts (id, account_id, amount, status, created_by_key, created_at) VALUES (?, ?, ?, 'paid', ?, ?)",
+        (payout_id, account, amount, key.id, now()),
+    )
+    ledger.post(
+        conn, "payout", payout_id,
+        [(ledger.merchant_available(account), "debit", amount), (ledger.BANK_PAYOUTS, "credit", amount)],
+    )
+    body = payout_json(conn.execute("SELECT * FROM payouts WHERE id = ?", (payout_id,)).fetchone())
+    events.emit(conn, "payout.paid", body)
     return 201, body

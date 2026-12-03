@@ -5,9 +5,11 @@ import { Nav, Pill } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-export default async function LogsPage() {
+export default async function LogsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+  const { show } = await searchParams;
+  const all = show === "all";
   const [logs, keys] = await Promise.all([
-    api<List<RequestLog>>("/v1/request_logs?limit=40"),
+    api<List<RequestLog>>(`/v1/request_logs?limit=40${all ? "" : "&writes_only=true"}`),
     api<List<ApiKey>>("/v1/api_keys"),
   ]);
   const keyName = new Map(keys.data.map((k) => [k.id, k.name]));
@@ -16,9 +18,15 @@ export default async function LogsPage() {
     <>
       <Nav active="Logs" />
       <div className="card">
-        <h1 className="h2">Request logs</h1>
+        <div className="between">
+          <h1 className="h2">Request logs</h1>
+          <div className="filters" role="navigation" aria-label="Filter requests">
+            <Link href="/developers/logs" aria-current={all ? undefined : "true"}>Changes</Link>
+            <Link href="/developers/logs?show=all" aria-current={all ? "true" : undefined}>Everything</Link>
+          </div>
+        </div>
         <p className="small mute" style={{ marginTop: 4 }}>
-          Every API request, failed ones included. Request bodies are kept. Responses are not, because some contain secrets.
+          Every API request is logged, failed ones included. Changes leaves out reads. Request bodies are kept. Responses are not, because some contain secrets.
         </p>
         <div className="scroll" style={{ marginTop: 10 }}>
           <table style={{ minWidth: 820 }}>

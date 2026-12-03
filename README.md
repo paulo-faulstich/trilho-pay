@@ -16,7 +16,8 @@ A sandbox payments API for software platforms that take payments on behalf of th
 - Events for every state change, written in the same transaction as the change.
 - Signed webhooks with retries and backoff, a delivery log with every attempt, and resend.
 - A log of every API request, failed ones included.
-- A developer console: overview, payments with their ledger lines and webhook deliveries, refunds, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
+- Settlement and payouts: funds move from pending to available two days after a payment, and only available funds can be paid out.
+- A developer console: overview, payments with their ledger lines and webhook deliveries, refunds, accounts with balances and payouts, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
 
 ## Run it
 
@@ -48,4 +49,4 @@ uv run pytest
 
 ## Not built yet
 
-Payouts and settlement, the approval queue, the MCP server, the eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.
+The approval queue, the MCP server, the eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.

@@ -97,3 +97,18 @@ export async function revokeKey(formData: FormData) {
   revalidatePath("/developers/keys");
   redirect("/developers/keys");
 }
+
+export async function payOut(formData: FormData) {
+  try {
+    await api("/v1/payouts", {
+      method: "POST",
+      idempotencyKey: String(formData.get("idempotency_key")),
+      body: JSON.stringify({ account: String(formData.get("account")) }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError) back("/accounts", { error: error.message });
+    throw error;
+  }
+  revalidatePath("/accounts");
+  redirect("/accounts");
+}

@@ -120,6 +120,16 @@ CREATE TABLE IF NOT EXISTS webhook_attempts (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS payouts (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    account_id TEXT NOT NULL REFERENCES accounts(id),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    status TEXT NOT NULL,
+    created_by_key TEXT NOT NULL REFERENCES api_keys(id),
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS request_logs (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -150,5 +160,14 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
+# Columns added after the first version. CREATE TABLE IF NOT EXISTS does not
+# touch a table that already exists, so older databases get them here.
+ADDED_COLUMNS = [("payments", "settled_at", "TEXT")]
+
+
 def init(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
+    for table, column, kind in ADDED_COLUMNS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")

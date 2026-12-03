@@ -1,6 +1,6 @@
 # Trilho Pay: payments API platform (spec)
 
-**Status:** 3 Dec 2026. Steps 1 to 3 of the build order are in the repo: the API core (ledger, payments, refunds, idempotency, API keys, events, signed webhooks with retries, request logs, tests), a demo seed, and the console (Overview, Payments, API keys, Webhooks, Logs). Console look: `docs/design.md`. Sandbox only: no real money, no card data, no connection to a card network or bank.
+**Status:** 3 Dec 2026. Steps 1 to 4 of the build order are in the repo (settlement, payouts and the Accounts screen included): the API core (ledger, payments, refunds, idempotency, API keys, events, signed webhooks with retries, request logs, tests), a demo seed, and the console (Overview, Payments, API keys, Webhooks, Logs). Console look: `docs/design.md`. Sandbox only: no real money, no card data, no connection to a card network or bank.
 
 ## 1. What this is
 

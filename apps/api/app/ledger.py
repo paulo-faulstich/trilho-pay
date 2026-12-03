@@ -8,6 +8,7 @@ Ledger accounts:
     platform_fees               what the platform keeps
     merchant_pending:<acct>     owed to a merchant, not yet settled
     merchant_available:<acct>   owed to a merchant, settled, can be paid out
+    bank_payouts                money sent to merchants' bank accounts
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from .ids import new_id, now
 
 CUSTOMER_FUNDS = "customer_funds"
 PLATFORM_FEES = "platform_fees"
+BANK_PAYOUTS = "bank_payouts"
 
 
 def merchant_pending(account_id: str) -> str:

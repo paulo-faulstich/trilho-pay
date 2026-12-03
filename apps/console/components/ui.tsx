@@ -26,6 +26,7 @@ export function PaymentStatus({ payment }: { payment: Payment }) {
 const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/payments", label: "Payments" },
+  { href: "/accounts", label: "Accounts" },
   { href: "/developers/keys", label: "API keys", match: "/developers/keys" },
   { href: "/developers/webhooks", label: "Webhooks", match: "/developers/webhooks" },
   { href: "/developers/logs", label: "Logs", match: "/developers/logs" },

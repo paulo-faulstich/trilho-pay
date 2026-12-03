@@ -197,6 +197,11 @@ class WebhookEndpointCreate(BaseModel):
     enabled_events: list[str] = Field(default_factory=lambda: ["*"])
 
 
+class PayoutCreate(BaseModel):
+    account: str
+    amount: int | None = Field(default=None, description="In cents. Omit to pay out everything available.")
+
+
 class RefundCreate(BaseModel):
     payment: str
     amount: int | None = Field(default=None, description="In cents. Omit to refund what is left.")
@@ -264,9 +269,22 @@ def create_account(body: AccountCreate, conn: Conn, key: CurrentKey):
 
 @app.get("/v1/accounts", tags=["Accounts"])
 def list_accounts(conn: Conn, key: CurrentKey):
+    """Every connected account with its balances, summed from the ledger."""
     auth.require(key, "accounts:read")
     rows = conn.execute("SELECT * FROM accounts ORDER BY created_at DESC").fetchall()
-    return {"object": "list", "data": [account_json(r) for r in rows], "has_more": False}
+    paid = {
+        r["account_id"]: r["total"]
+        for r in conn.execute("SELECT account_id, SUM(amount) AS total FROM payouts GROUP BY account_id")
+    }
+    data = [
+        account_json(r) | {
+            "pending": ledger.credit_balance(conn, ledger.merchant_pending(r["id"])),
+            "available": ledger.credit_balance(conn, ledger.merchant_available(r["id"])),
+            "paid_out": paid.get(r["id"], 0),
+        }
+        for r in rows
+    ]
+    return {"object": "list", "data": data, "has_more": False}
 
 
 @app.get("/v1/accounts/{account_id}/balance", tags=["Accounts"])
@@ -477,16 +495,19 @@ def list_request_logs(
     conn: Conn,
     key: CurrentKey,
     resource: str | None = None,
+    writes_only: bool = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     """Every API request, newest first. Request bodies are kept; responses are not."""
     auth.require_secret(key)
+    where, args = [], []
     if resource:
-        rows = conn.execute(
-            "SELECT * FROM request_logs WHERE resource_id = ? ORDER BY seq DESC LIMIT ?", (resource, limit + 1)
-        ).fetchall()
-    else:
-        rows = conn.execute("SELECT * FROM request_logs ORDER BY seq DESC LIMIT ?", (limit + 1,)).fetchall()
+        where.append("resource_id = ?")
+        args.append(resource)
+    if writes_only:
+        where.append("method != 'GET'")
+    sql = "SELECT * FROM request_logs" + (" WHERE " + " AND ".join(where) if where else "")
+    rows = conn.execute(sql + " ORDER BY seq DESC LIMIT ?", (*args, limit + 1)).fetchall()
 
     def to_json(r: sqlite3.Row) -> dict:
         return {
@@ -517,3 +538,37 @@ def get_overview(conn: Conn, key: CurrentKey, tz: str = "UTC"):
         if type(exc).__name__ == "ZoneInfoNotFoundError":
             raise invalid("unknown_timezone", f"Unknown time zone: {tz}.", "tz") from exc
         raise
+
+
+@app.post("/v1/payouts", status_code=201, tags=["Payouts"])
+def create_payout(request: Request, body: PayoutCreate, conn: Conn, key: CurrentKey, idempotency_key: IdemKey = None):
+    """Pay out an account's available balance. Pending funds cannot be paid out."""
+    auth.require(key, "payouts:request")
+    return run_idempotent(
+        request, conn, key, idempotency_key, "/v1/payouts", body.model_dump(),
+        lambda: payments.create_payout(conn, key, **body.model_dump()),
+    )
+
+
+@app.get("/v1/payouts", tags=["Payouts"])
+def list_payouts(
+    conn: Conn,
+    key: CurrentKey,
+    account: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    auth.require(key, "payouts:read")
+    if account:
+        rows = conn.execute(
+            "SELECT * FROM payouts WHERE account_id = ? ORDER BY seq DESC LIMIT ?", (account, limit + 1)
+        ).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM payouts ORDER BY seq DESC LIMIT ?", (limit + 1,)).fetchall()
+    return page(rows, limit, payments.payout_json)
+
+
+@app.post("/v1/settlements/run", tags=["Payouts"])
+def run_settlement(conn: Conn, key: CurrentKey):
+    """Settle every payment older than two days now, instead of waiting for the worker."""
+    auth.require_secret(key)
+    return {"object": "settlement_run", "settled": payments.settle_due(conn)}
