@@ -130,6 +130,22 @@ CREATE TABLE IF NOT EXISTS payouts (
     created_at TEXT NOT NULL
 );
 
+-- What a restricted key asked for and may not do alone. A person decides.
+CREATE TABLE IF NOT EXISTS approvals (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('refund', 'payout')),
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+    why TEXT NOT NULL,
+    params TEXT NOT NULL,
+    note TEXT,
+    requested_by_key TEXT NOT NULL REFERENCES api_keys(id),
+    decided_by_key TEXT REFERENCES api_keys(id),
+    decided_at TEXT,
+    result_id TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS request_logs (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
@@ -162,7 +178,12 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 
 # Columns added after the first version. CREATE TABLE IF NOT EXISTS does not
 # touch a table that already exists, so older databases get them here.
-ADDED_COLUMNS = [("payments", "settled_at", "TEXT")]
+ADDED_COLUMNS = [
+    ("payments", "settled_at", "TEXT"),
+    ("refunds", "approval_id", "TEXT"),
+    ("payouts", "approval_id", "TEXT"),
+    ("request_logs", "run_id", "TEXT"),
+]
 
 
 def init(conn: sqlite3.Connection) -> None:

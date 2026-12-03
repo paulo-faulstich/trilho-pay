@@ -17,6 +17,8 @@ A sandbox payments API for software platforms that take payments on behalf of th
 - Signed webhooks with retries and backoff, a delivery log with every attempt, and resend.
 - A log of every API request, failed ones included.
 - Settlement and payouts: funds move from pending to available two days after a payment, and only available funds can be paid out.
+- An approval queue: a refund over a restricted key's limit and every payout that key asks for wait for a person. Approving runs the same checks again.
+- An MCP server that lets an AI agent work through a restricted key: read payments and balances, refund inside its limits, and ask for the rest.
 - A developer console: overview, payments with their ledger lines and webhook deliveries, refunds, accounts with balances and payouts, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
 
 ## Run it
@@ -40,6 +42,18 @@ Console: http://127.0.0.1:3417. API reference: http://127.0.0.1:8417/docs.
 
 To use the API without the demo data, skip the seed and run `uv run python -m app.bootstrap`, which prints a secret key once. Then follow [docs/quickstart.md](docs/quickstart.md).
 
+## Give an agent access (MCP)
+
+The seed step also writes the agent's restricted key to `apps/mcp/.env.local`. Point any MCP client at the server:
+
+```
+cd apps/mcp
+uv sync
+uv run python server.py
+```
+
+The agent gets eight tools and the permissions of its key, nothing more. It refunds up to $50.00 on its own and $200.00 in 24 hours. Anything above that, and every payout, shows up in the console under Approvals. The server refuses to start work with a secret key.
+
 ## Tests
 
 ```
@@ -49,4 +63,4 @@ uv run pytest
 
 ## Not built yet
 
-The approval queue, the MCP server, the eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.
+The eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.

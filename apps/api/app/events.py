@@ -19,6 +19,9 @@ EVENT_TYPES = {
     "payment.failed",
     "refund.created",
     "payout.paid",
+    "approval.requested",
+    "approval.approved",
+    "approval.rejected",
 }
 
 

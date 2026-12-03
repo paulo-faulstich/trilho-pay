@@ -8,6 +8,8 @@ const SCOPES: [string, string][] = [
   ["payments:write", "Create payments"],
   ["refunds:write", "Refund payments"],
   ["accounts:read", "Read accounts and balances"],
+  ["payouts:read", "Read payouts"],
+  ["payouts:request", "Ask for payouts, which a person approves"],
 ];
 
 export function NewKeyForm() {

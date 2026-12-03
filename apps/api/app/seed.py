@@ -52,7 +52,8 @@ def main() -> None:
     record, console_key = auth.create_key(conn, "secret", "Console")
     key = auth.Key(record["id"], "secret", "Console", frozenset(), None, None)
     _, agent_key = auth.create_key(
-        conn, "restricted", "Support agent", ["accounts:read", "payments:read", "refunds:write"], 5000, 20000
+        conn, "restricted", "Support agent",
+        ["accounts:read", "payments:read", "refunds:write", "payouts:read", "payouts:request"], 5000, 20000
     )
     agent = auth.authenticate(conn, f"Bearer {agent_key}")
 
@@ -126,6 +127,20 @@ def main() -> None:
                 except Exception:
                     pass  # nothing available for this studio yet
 
+    # Two requests from the agent, waiting for a person.
+    ids.set_clock(end - timedelta(minutes=42))
+    big = next((p for p in reversed(paid) if p[1] >= 9000), None)
+    if big:
+        payments.create_refund(
+            conn, agent, payment=big[0], amount=min(big[1], 8500), reason="Class cancelled by the studio",
+            note="The studio cancelled this class and asked for a full refund. It is over my per-refund limit.",
+        )
+    ids.set_clock(end - timedelta(minutes=17))
+    payments.create_payout(
+        conn, agent, account=accounts[0][0], amount=None,
+        note="The studio asked for its settled balance ahead of the weekly payout. The balance covers it.",
+    )
+
     # The endpoint is registered last, so the history above has no real deliveries.
     ids.set_clock(start - timedelta(days=25))
     endpoint_id = new_id("we")
@@ -165,6 +180,11 @@ def main() -> None:
         )
         os.chmod(env, 0o600)
         print(f"Wrote console keys to {env}")
+    agent_env = Path(__file__).resolve().parents[2] / "mcp" / ".env.local"
+    if agent_env.parent.exists():
+        agent_env.write_text(f"TRILHO_API_URL=http://127.0.0.1:8417\nTRILHO_AGENT_KEY={agent_key}\n")
+        os.chmod(agent_env, 0o600)
+        print(f"Wrote the agent's restricted key to {agent_env}")
     else:
         print("apps/console not found. Console key (shown once):")
         print(console_key)

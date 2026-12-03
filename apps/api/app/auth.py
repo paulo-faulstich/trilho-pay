@@ -112,6 +112,18 @@ def authenticate(conn: sqlite3.Connection, authorization: str | None) -> Key:
     )
 
 
+def key_by_id(conn: sqlite3.Connection, key_id: str) -> Key:
+    row = conn.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
+    return Key(
+        id=row["id"],
+        kind=row["kind"],
+        name=row["name"],
+        scopes=frozenset(json.loads(row["scopes"])),
+        refund_limit_per_action=row["refund_limit_per_action"],
+        refund_limit_per_day=row["refund_limit_per_day"],
+    )
+
+
 def require(key: Key, scope: str) -> None:
     if not key.allows(scope):
         raise ApiError(

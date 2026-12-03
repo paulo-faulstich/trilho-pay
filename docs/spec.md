@@ -1,6 +1,6 @@
 # Trilho Pay: payments API platform (spec)
 
-**Status:** 3 Dec 2026. Steps 1 to 4 of the build order are in the repo (settlement, payouts and the Accounts screen included): the API core (ledger, payments, refunds, idempotency, API keys, events, signed webhooks with retries, request logs, tests), a demo seed, and the console (Overview, Payments, API keys, Webhooks, Logs). Console look: `docs/design.md`. Sandbox only: no real money, no card data, no connection to a card network or bank.
+**Status:** 3 Dec 2026. Steps 1 to 5 of the build order are in the repo (settlement, payouts, the approval queue and the MCP server included): the API core (ledger, payments, refunds, idempotency, API keys, events, signed webhooks with retries, request logs, tests), a demo seed, and the console (Overview, Payments, API keys, Webhooks, Logs). Console look: `docs/design.md`. Sandbox only: no real money, no card data, no connection to a card network or bank.
 
 ## 1. What this is
 
@@ -89,13 +89,15 @@ The question it tests: **can a payments API be handed to an AI agent without giv
 
 ## 8. Agent access (MCP)
 
-The MCP server exposes a small tool set over the same public API: `list_payments`, `get_payment`, `get_balance`, `list_webhook_deliveries`, `create_refund`, `request_payout`. It authenticates with a restricted key, so the agent has exactly the permissions of that key.
+The MCP server exposes a small tool set over the same public API: `list_accounts`, `list_payments`, `get_payment`, `get_balance`, `list_webhook_deliveries`, `list_approval_requests`, `create_refund`, `request_payout`. It refuses to work with a secret key. It authenticates with a restricted key, so the agent has exactly the permissions of that key.
 
 - **Alone, the agent can:** read payments, balances and deliveries; refund inside the two refund limits.
 - **With approval:** a refund above a limit and every payout become a request in the console's approval queue. A person approves or rejects each one.
 - **Never:** create or change keys, webhooks, limits or accounts. Those tools do not exist.
 - Amount limits are checked on the server against the ledger, summed over the day, so splitting one refund into several does not get around them.
-- Each agent action and each refusal is written to an audit log with the run id.
+- Every call the agent makes is in the request log with its run id (`Trilho-Run-Id` header), and every request for approval is a record of its own.
+- A request that is still waiting is not queued twice. Approving runs the action through the same checks again, so an approval that no longer holds fails and stays pending.
+- Approved refunds do not count against the key's own 24 hour allowance.
 - Text the agent reads from the API (payment descriptions, metadata, merchant names) is treated as data. The eval suite plants instructions there.
 
 ## 9. Evals

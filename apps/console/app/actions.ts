@@ -112,3 +112,15 @@ export async function payOut(formData: FormData) {
   revalidatePath("/accounts");
   redirect("/accounts");
 }
+
+export async function decideApproval(formData: FormData) {
+  const decision = formData.get("decision") === "approve" ? "approve" : "reject";
+  try {
+    await api(`/v1/approvals/${formData.get("approval")}/${decision}`, { method: "POST" });
+  } catch (error) {
+    if (error instanceof ApiError) back("/approvals", { error: `Not ${decision === "approve" ? "approved" : "rejected"}: ${error.message}` });
+    throw error;
+  }
+  revalidatePath("/approvals");
+  redirect("/approvals");
+}

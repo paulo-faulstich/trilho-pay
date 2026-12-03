@@ -2,7 +2,8 @@ import Link from "next/link";
 import { accountNames, api, type Delivery, type Endpoint, type List, type Overview, type Payment } from "@/lib/api";
 import { day, duration, declineReason, money, moneyShort, percent, time, todayLong } from "@/lib/format";
 import { Nav, Notice, PaymentStatus, Pill } from "@/components/ui";
-import { createTestPayment } from "./actions";
+import { createTestPayment, decideApproval } from "./actions";
+import { approvalTitle, plainWhy, type Approval } from "@/lib/approvals";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +16,13 @@ function change(now: number, before: number): string | null {
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
-  const [overview, payments, names, endpoints, retrying] = await Promise.all([
+  const [overview, payments, names, endpoints, retrying, approvals] = await Promise.all([
     api<Overview>(`/v1/overview?tz=${encodeURIComponent(process.env.TRILHO_TZ ?? "America/New_York")}`),
     api<List<Payment>>("/v1/payments?limit=6"),
     accountNames(),
     api<List<Endpoint>>("/v1/webhook_endpoints"),
     api<List<Delivery>>("/v1/webhook_deliveries?status=pending&limit=50"),
+    api<List<Approval>>("/v1/approvals?status=pending&limit=50"),
   ]);
   const last = overview.last_24_hours;
   const peak = Math.max(...overview.daily_volume.map((d) => d.volume), 1);
@@ -32,6 +34,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
     <>
       <Nav
         active="Overview"
+        waiting={approvals.data.length}
         action={
           <form action={createTestPayment}>
             <button className="btn">Create test payment</button>
@@ -154,7 +157,35 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           </div>
         </div>
 
-        <div className="card grow-1">
+        <div className="stack grow-1">
+        {approvals.data.length > 0 && (
+          <div className="card">
+            <div className="between">
+              <h2 className="h2">Waiting for you</h2>
+              <Link href="/approvals" className="btn btn-soft">Review all</Link>
+            </div>
+            <ul style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 12 }}>
+              {approvals.data.slice(0, 2).map((approval) => (
+                <li key={approval.id} style={{ padding: 16, borderRadius: 18, background: "var(--well)" }}>
+                  <div className="between">
+                    <span style={{ fontWeight: 700 }}>{approvalTitle(approval, names)}</span>
+                    <span style={{ fontSize: 18, fontWeight: 800 }}>{money(approval.params.amount)}</span>
+                  </div>
+                  <div style={{ margin: "8px 0 12px" }}><Pill tone="warn">{plainWhy(approval.why)}</Pill></div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <form action={decideApproval}>
+                      <input type="hidden" name="approval" value={approval.id} />
+                      <input type="hidden" name="decision" value="approve" />
+                      <button className="btn">Approve</button>
+                    </form>
+                    <Link href="/approvals" className="btn btn-quiet">See details</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="card">
           <div className="between">
             <h2 className="h2">Webhook endpoints</h2>
             <Link href="/developers/webhooks" className="btn btn-soft">Deliveries</Link>
@@ -177,6 +208,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               </li>
             ))}
           </ul>
+        </div>
         </div>
       </section>
     </>

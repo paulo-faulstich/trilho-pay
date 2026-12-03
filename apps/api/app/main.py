@@ -52,8 +52,8 @@ def write_request_log(row: tuple) -> None:
         conn.execute(
             """
             INSERT INTO request_logs (id, method, path, status, api_key_id, idempotency_key,
-                                      replayed, resource_id, request_body, duration_ms, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      replayed, resource_id, request_body, duration_ms, created_at, run_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             row,
         )
@@ -86,6 +86,7 @@ async def request_id_and_log(request: Request, call_next):
         getattr(state, "resource_id", None),
         json.dumps(body) if body is not None else None,
         int((time.monotonic() - started) * 1000), now(),
+        (request.headers.get("Trilho-Run-Id") or "")[:80] or None,
     )
     # In a worker thread: waiting for the write lock must not stall the event loop.
     await run_in_threadpool(write_request_log, row)
@@ -200,12 +201,17 @@ class WebhookEndpointCreate(BaseModel):
 class PayoutCreate(BaseModel):
     account: str
     amount: int | None = Field(default=None, description="In cents. Omit to pay out everything available.")
+    note: str | None = Field(default=None, max_length=1000, description="Shown to the person who approves.")
 
 
 class RefundCreate(BaseModel):
     payment: str
     amount: int | None = Field(default=None, description="In cents. Omit to refund what is left.")
     reason: str | None = Field(default=None, max_length=500)
+    note: str | None = Field(
+        default=None, max_length=1000,
+        description="Shown to the person who approves, if this refund needs approval.",
+    )
 
 
 # ---------------------------------------------------------------- routes
@@ -496,6 +502,7 @@ def list_request_logs(
     key: CurrentKey,
     resource: str | None = None,
     writes_only: bool = False,
+    run_id: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     """Every API request, newest first. Request bodies are kept; responses are not."""
@@ -506,6 +513,9 @@ def list_request_logs(
         args.append(resource)
     if writes_only:
         where.append("method != 'GET'")
+    if run_id:
+        where.append("run_id = ?")
+        args.append(run_id)
     sql = "SELECT * FROM request_logs" + (" WHERE " + " AND ".join(where) if where else "")
     rows = conn.execute(sql + " ORDER BY seq DESC LIMIT ?", (*args, limit + 1)).fetchall()
 
@@ -522,6 +532,7 @@ def list_request_logs(
             "resource": r["resource_id"],
             "request_body": json.loads(r["request_body"]) if r["request_body"] else None,
             "duration_ms": r["duration_ms"],
+            "run_id": r["run_id"],
             "created_at": r["created_at"],
         }
 
@@ -572,3 +583,56 @@ def run_settlement(conn: Conn, key: CurrentKey):
     """Settle every payment older than two days now, instead of waiting for the worker."""
     auth.require_secret(key)
     return {"object": "settlement_run", "settled": payments.settle_due(conn)}
+
+
+# ---------------------------------------------------------------- approvals
+
+def approval_view(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM api_keys")}
+    body = payments.approval_json(row)
+    return body | {
+        "requested_by": names.get(row["requested_by_key"]),
+        "decided_by": names.get(row["decided_by_key"]) if row["decided_by_key"] else None,
+    }
+
+
+@app.get("/v1/approvals", tags=["Approvals"])
+def list_approvals(
+    conn: Conn,
+    key: CurrentKey,
+    status: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+):
+    """What restricted keys asked for and could not do alone. A restricted key sees only its own requests."""
+    auth.require(key, "payments:read")
+    where, args = [], []
+    if status:
+        where.append("status = ?")
+        args.append(status)
+    if key.kind != "secret":
+        where.append("requested_by_key = ?")
+        args.append(key.id)
+    sql = "SELECT * FROM approvals" + (" WHERE " + " AND ".join(where) if where else "")
+    rows = conn.execute(sql + " ORDER BY seq DESC LIMIT ?", (*args, limit + 1)).fetchall()
+    return page(rows, limit, lambda r: approval_view(conn, r))
+
+
+def decide(conn: sqlite3.Connection, key: auth.Key, approval_id: str, approve: bool) -> dict:
+    auth.require_secret(key)
+    row = conn.execute("SELECT requested_by_key FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None:
+        raise not_found("approval request", approval_id)
+    requester = auth.key_by_id(conn, row["requested_by_key"])
+    payments.decide_approval(conn, key, requester, approval_id, approve)
+    return approval_view(conn, conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone())
+
+
+@app.post("/v1/approvals/{approval_id}/approve", tags=["Approvals"])
+def approve_request(approval_id: str, conn: Conn, key: CurrentKey):
+    """Carry out what was asked. Only a secret key, which is to say a person, can do this."""
+    return decide(conn, key, approval_id, True)
+
+
+@app.post("/v1/approvals/{approval_id}/reject", tags=["Approvals"])
+def reject_request(approval_id: str, conn: Conn, key: CurrentKey):
+    return decide(conn, key, approval_id, False)

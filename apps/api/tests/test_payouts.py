@@ -85,7 +85,7 @@ def test_restricted_key_cannot_send_a_payout_alone(api):
     settle(api)
     agent = api.restricted_key(scopes=["payouts:request"])
     r = payout(api, auth=agent)
-    assert r.status_code == 403 and r.json()["error"]["code"] == "payout_needs_approval"
+    assert r.status_code == 202 and r.json()["status"] == "pending"
     assert api.balance()["available"] == 30071
     no_scope = api.restricted_key(scopes=["payments:read"])
     assert payout(api, auth=no_scope).json()["error"]["code"] == "missing_scope"

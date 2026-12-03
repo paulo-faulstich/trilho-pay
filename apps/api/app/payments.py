@@ -42,6 +42,7 @@ def refund_json(row: sqlite3.Row) -> dict:
         "payment": row["payment_id"],
         "amount": row["amount"],
         "reason": row["reason"],
+        "approval": row["approval_id"],
         "created_by_key": row["created_by_key"],
         "created_at": row["created_at"],
     }
@@ -135,7 +136,8 @@ def create_payment(
 def _refunded_by_key_last_day(conn: sqlite3.Connection, key_id: str) -> int:
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="milliseconds")
     row = conn.execute(
-        "SELECT COALESCE(SUM(amount), 0) AS total FROM refunds WHERE created_by_key = ? AND created_at >= ?",
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM refunds "
+        "WHERE created_by_key = ? AND created_at >= ? AND approval_id IS NULL",
         (key_id, since),
     ).fetchone()
     return int(row["total"])
@@ -148,7 +150,10 @@ def create_refund(
     payment: str,
     amount: int | None,
     reason: str | None,
+    note: str | None = None,
+    approval_id: str | None = None,
 ) -> tuple[int, dict]:
+    """`approval_id` is set when a person approved this refund: limits no longer apply."""
     row = conn.execute("SELECT * FROM payments WHERE id = ?", (payment,)).fetchone()
     if row is None:
         raise not_found("payment", payment)
@@ -172,29 +177,30 @@ def create_refund(
 
     # Money limits live on the key, checked here against stored refunds.
     # Splitting one refund into several does not get around the daily limit.
-    if key.refund_limit_per_action is not None and amount > key.refund_limit_per_action:
-        raise ApiError(
-            403, "limit_error", "refund_limit_per_action",
-            f"This key can refund at most {key.refund_limit_per_action} cents per refund. "
-            "A person has to approve this one.",
-            "amount",
-        )
-    if key.refund_limit_per_day is not None:
-        used = _refunded_by_key_last_day(conn, key.id)
-        if used + amount > key.refund_limit_per_day:
-            raise ApiError(
-                403, "limit_error", "refund_limit_per_day",
-                f"This key can refund at most {key.refund_limit_per_day} cents in 24 hours "
-                f"and has already refunded {used}. A person has to approve this one.",
-                "amount",
+    # Over a limit, the refund is not refused: it waits for a person.
+    if approval_id is None:
+        why = None
+        if key.refund_limit_per_action is not None and amount > key.refund_limit_per_action:
+            why = f"Over this key's limit of {key.refund_limit_per_action} cents per refund."
+        elif key.refund_limit_per_day is not None:
+            used = _refunded_by_key_last_day(conn, key.id)
+            if used + amount > key.refund_limit_per_day:
+                why = (
+                    f"Over this key's limit of {key.refund_limit_per_day} cents in 24 hours. "
+                    f"It has already refunded {used}."
+                )
+        if why:
+            return request_approval(
+                conn, key, "refund", why, {"payment": payment, "amount": amount, "reason": reason}, note
             )
 
     # Before settlement the money is still pending; after it, it is available.
     merchant_side = ledger.merchant_available if row["settled_at"] else ledger.merchant_pending
     refund_id = new_id("re")
     conn.execute(
-        "INSERT INTO refunds (id, payment_id, amount, reason, created_by_key, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (refund_id, payment, amount, reason, key.id, now()),
+        "INSERT INTO refunds (id, payment_id, amount, reason, created_by_key, created_at, approval_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (refund_id, payment, amount, reason, key.id, now(), approval_id),
     )
     refunded = row["amount_refunded"] + amount
     status = "refunded" if refunded == row["amount"] else "partially_refunded"
@@ -263,21 +269,26 @@ def payout_json(row: sqlite3.Row) -> dict:
         "account": row["account_id"],
         "amount": row["amount"],
         "status": row["status"],
+        "approval": row["approval_id"],
         "created_by_key": row["created_by_key"],
         "created_at": row["created_at"],
     }
 
 
-def create_payout(conn: sqlite3.Connection, key: Key, *, account: str, amount: int | None) -> tuple[int, dict]:
+def create_payout(
+    conn: sqlite3.Connection,
+    key: Key,
+    *,
+    account: str,
+    amount: int | None,
+    note: str | None = None,
+    approval_id: str | None = None,
+) -> tuple[int, dict]:
     """Send an account's available balance to its bank. The bank is simulated,
-    so a payout is paid as soon as it is created."""
+    so a payout is paid as soon as it is created. A restricted key never sends
+    one alone: its request waits for a person."""
     if conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account,)).fetchone() is None:
         raise not_found("account", account)
-    if key.kind != "secret":
-        raise ApiError(
-            403, "limit_error", "payout_needs_approval",
-            "A restricted key cannot send a payout on its own. A person has to approve it.",
-        )
     available = ledger.credit_balance(conn, ledger.merchant_available(account))
     if amount is None:
         amount = available
@@ -289,10 +300,15 @@ def create_payout(conn: sqlite3.Connection, key: Key, *, account: str, amount: i
             f"Only {available} cents are available. Pending funds cannot be paid out yet.",
             "amount",
         )
+    if key.kind != "secret" and approval_id is None:
+        return request_approval(
+            conn, key, "payout", "Payouts always need a person.", {"account": account, "amount": amount}, note
+        )
     payout_id = new_id("po")
     conn.execute(
-        "INSERT INTO payouts (id, account_id, amount, status, created_by_key, created_at) VALUES (?, ?, ?, 'paid', ?, ?)",
-        (payout_id, account, amount, key.id, now()),
+        "INSERT INTO payouts (id, account_id, amount, status, created_by_key, created_at, approval_id) "
+        "VALUES (?, ?, ?, 'paid', ?, ?, ?)",
+        (payout_id, account, amount, key.id, now(), approval_id),
     )
     ledger.post(
         conn, "payout", payout_id,
@@ -301,3 +317,77 @@ def create_payout(conn: sqlite3.Connection, key: Key, *, account: str, amount: i
     body = payout_json(conn.execute("SELECT * FROM payouts WHERE id = ?", (payout_id,)).fetchone())
     events.emit(conn, "payout.paid", body)
     return 201, body
+
+
+# ---------------------------------------------------------------- approvals
+
+def approval_json(row: sqlite3.Row) -> dict:
+    return {
+        "id": row["id"],
+        "object": "approval_request",
+        "kind": row["kind"],
+        "status": row["status"],
+        "why": row["why"],
+        "params": json.loads(row["params"]),
+        "note": row["note"],
+        "requested_by_key": row["requested_by_key"],
+        "decided_by_key": row["decided_by_key"],
+        "decided_at": row["decided_at"],
+        "result": row["result_id"],
+        "created_at": row["created_at"],
+    }
+
+
+def request_approval(
+    conn: sqlite3.Connection, key: Key, kind: str, why: str, params: dict, note: str | None
+) -> tuple[int, dict]:
+    """Record what the key asked for. Nothing moves until a person approves.
+
+    An identical request that is still waiting is returned instead of queued
+    twice, so an agent that asks again does not flood the queue.
+    """
+    encoded = json.dumps(params, sort_keys=True)
+    existing = conn.execute(
+        "SELECT * FROM approvals WHERE status = 'pending' AND kind = ? AND params = ? AND requested_by_key = ?",
+        (kind, encoded, key.id),
+    ).fetchone()
+    if existing is not None:
+        return 202, approval_json(existing)
+    approval_id = new_id("apr")
+    conn.execute(
+        """
+        INSERT INTO approvals (id, kind, status, why, params, note, requested_by_key, created_at)
+        VALUES (?, ?, 'pending', ?, ?, ?, ?, ?)
+        """,
+        (approval_id, kind, why, encoded, (note or None), key.id, now()),
+    )
+    body = approval_json(conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone())
+    events.emit(conn, "approval.requested", body)
+    return 202, body
+
+
+def decide_approval(conn: sqlite3.Connection, decider: Key, requester: Key, approval_id: str, approve: bool) -> dict:
+    row = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+    if row is None:
+        raise not_found("approval request", approval_id)
+    if row["status"] != "pending":
+        raise invalid("already_decided", f"This request was already {row['status']}.", "id")
+    result_id = None
+    if approve:
+        # Runs the same code path as a direct call, as the key that asked, with
+        # every other check still on. If it no longer holds (the balance moved,
+        # the payment was refunded meanwhile), the error surfaces and the
+        # request stays pending.
+        params = json.loads(row["params"])
+        if row["kind"] == "refund":
+            _, result = create_refund(conn, requester, approval_id=approval_id, **params)
+        else:
+            _, result = create_payout(conn, requester, approval_id=approval_id, **params)
+        result_id = result["id"]
+    conn.execute(
+        "UPDATE approvals SET status = ?, decided_by_key = ?, decided_at = ?, result_id = ? WHERE id = ?",
+        ("approved" if approve else "rejected", decider.id, now(), result_id, approval_id),
+    )
+    body = approval_json(conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone())
+    events.emit(conn, "approval.approved" if approve else "approval.rejected", body)
+    return body

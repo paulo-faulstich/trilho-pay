@@ -118,6 +118,6 @@ curl -s -X POST http://127.0.0.1:8417/v1/api_keys \
   -d '{"name": "support agent", "scopes": ["payments:read", "refunds:write"], "refund_limit_per_action": 5000, "refund_limit_per_day": 20000}'
 ```
 
-With this key, a refund of $50.00 or less goes through, a larger one is refused with `refund_limit_per_action`, and no more than $200.00 can be refunded in 24 hours however the refunds are split.
+With this key, a refund of $50.00 or less goes through. A larger one answers 202 with an `approval_request`: nothing is refunded until a person approves it with `POST /v1/approvals/{id}/approve` or in the console. The same happens once the key has refunded $200.00 in 24 hours, however the refunds are split.
 
 The full reference is at http://127.0.0.1:8417/docs while the API is running.

@@ -27,12 +27,13 @@ const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/payments", label: "Payments" },
   { href: "/accounts", label: "Accounts" },
+  { href: "/approvals", label: "Approvals" },
   { href: "/developers/keys", label: "API keys", match: "/developers/keys" },
   { href: "/developers/webhooks", label: "Webhooks", match: "/developers/webhooks" },
   { href: "/developers/logs", label: "Logs", match: "/developers/logs" },
 ];
 
-export function Nav({ active, action }: { active: string; action?: React.ReactNode }) {
+export function Nav({ active, action, waiting }: { active: string; action?: React.ReactNode; waiting?: number }) {
   return (
     <header className="nav card">
       <Link href="/" className="brand">
@@ -43,6 +44,7 @@ export function Nav({ active, action }: { active: string; action?: React.ReactNo
         {LINKS.map((link) => (
           <Link key={link.href} href={link.href} aria-current={active === link.label ? "page" : undefined}>
             {link.label}
+            {link.label === "Approvals" && waiting ? <span className="count">{waiting}</span> : null}
           </Link>
         ))}
       </nav>

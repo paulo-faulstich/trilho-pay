@@ -173,3 +173,4 @@ input, select { min-height: 44px; padding: 0 14px; border-radius: 14px; border: 
   .hero-figure, .amount-xl { font-size: 44px; }
 }
 .nowrap { white-space: nowrap; }
+.count { display: inline-block; margin-left: 8px; min-width: 20px; padding: 1px 6px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; text-align: center; }

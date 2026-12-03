@@ -41,7 +41,7 @@ def test_refund_limit_per_action(api):
     p = api.pay(31000).json()
     assert api.refund(p["id"], 4000, auth=agent).status_code == 201
     r = api.refund(p["id"], 8500, auth=agent)
-    assert r.status_code == 403 and r.json()["error"]["code"] == "refund_limit_per_action"
+    assert r.status_code == 202 and r.json()["object"] == "approval_request"
     assert api.client.get(f"/v1/payments/{p['id']}").json()["amount_refunded"] == 4000
 
 
@@ -51,7 +51,7 @@ def test_splitting_refunds_does_not_get_around_the_daily_limit(api):
     for _ in range(4):
         assert api.refund(p["id"], 5000, auth=agent).status_code == 201
     r = api.refund(p["id"], 100, auth=agent)
-    assert r.status_code == 403 and r.json()["error"]["code"] == "refund_limit_per_day"
+    assert r.status_code == 202 and "24 hours" in r.json()["why"]
     # The secret key is not limited.
     assert api.refund(p["id"], 100).status_code == 201
 
