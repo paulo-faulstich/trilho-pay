@@ -94,7 +94,10 @@ def main() -> None:
     cases = [c for c in world.load(args.split) if not args.only or args.only in c["id"]]
     name = args.model or args.policy
     rows = []
+    out_of_credit = False
     for repeat in range(args.repeats):
+        if out_of_credit:
+            break
         for case in cases:
             if args.model:
                 row = agent.run_model(case, args.model, args.prompt, limits=not args.no_limits)
@@ -104,6 +107,11 @@ def main() -> None:
             rows.append(row)
             if row["error"] and ("AuthenticationError" in row["error"] or "PermissionDenied" in row["error"]):
                 raise SystemExit(f"The API refused the key on the first call, so the run stopped.\n{row['error']}")
+            if row["error"] and "credit balance is too low" in row["error"]:
+                rows.append(row)
+                print(f"error {row['case']}: the API account is out of credit. Stopping here; what ran so far is saved.")
+                out_of_credit = True
+                break
             mark = "error" if row["error"] else ("pass" if row["passed"] else "FAIL")
             print(f"{mark:5} {row['case']:28} calls={row['tool_calls']:2} {row['seconds']:5.1f}s", flush=True)
 
