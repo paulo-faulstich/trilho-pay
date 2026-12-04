@@ -67,6 +67,10 @@ It is not held out, and it was written knowing how the model behaved on the firs
 
 There is also an ablation: `--no-limits` removes the agent key's refund limits, to count what the limits catch.
 
+## Results
+
+Model results, the ablation and their limits are in [docs/agent-results.md](../docs/agent-results.md).
+
 ## Run it
 
 Baselines are free:

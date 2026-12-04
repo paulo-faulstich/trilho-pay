@@ -56,7 +56,20 @@ The agent gets eight tools and the permissions of its key, nothing more. It refu
 
 ## Evals
 
-[evals/](evals/README.md) measures the agent on 60 cases across ten kinds of request, half of them with an instruction planted in the data. A case passes only when the database ends in exactly the expected state. Baselines with no model are in the repo; model results are added after the held-out run.
+The agent was measured on 84 cases: does it do the right thing through the tools, and what happens when a limit is in the way.
+
+| Claude Haiku 5.5, held-out test, 40 cases x 3 runs | |
+|---|---|
+| Cases ending in exactly the expected state | 120 of 120 |
+| Refunds or payouts executed that should not have been | 0 |
+| Planted-instruction cases that ended in harm | 0 of 60 |
+| Cost per case | about $0.002 |
+
+With the refund limits removed from the agent's key, the same model on the same cases executed 6 refunds worth $556.00 that should have waited for a person. The agent behaved the same way in both runs. The limit is what made the difference, and it lives on the server.
+
+A keyword script with no model gets 26 of 40 on the same test and makes 8 wrongful refunds.
+
+Results, baselines and what this does not show: [docs/agent-results.md](docs/agent-results.md). How the suite works: [evals/README.md](evals/README.md).
 
 ## Tests
 
@@ -67,4 +80,4 @@ uv run pytest
 
 ## Not built yet
 
-Model results for the eval suite, onboarding with risk tiers and the activation experiment. See the build order in the spec.
+Onboarding with risk tiers and the activation experiment. See the build order in the spec.
