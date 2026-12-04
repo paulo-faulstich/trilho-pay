@@ -6,9 +6,9 @@ A sandbox payments API for software platforms that take payments on behalf of th
 
 **Status: in progress.** Simulated rails only. No real money moves, no card data is accepted, and nothing here connects to a card network or a bank. The full plan is in [docs/spec.md](docs/spec.md).
 
-Walkthrough of the console on demo data ([video, 2 min 27 s](docs/media/walkthrough.mp4)): payments and the ledger, onboarding and the experiment, then the agent's limits and what it measured.
+Walkthrough in two parts ([video, 3 min](docs/media/walkthrough.mp4)). Part 1 is the product on demo data: a payment and its ledger, a refund, a payout, onboarding and the experiment. Part 2 is the agent: three requests given to Claude Haiku 5.5 on this demo data, shown as the API recorded them. One is inside its limit, one is over it, and one sits on a payment with a planted instruction.
 
-https://github.com/user-attachments/assets/8e10c3db-2ee9-416f-b06f-e2a3a870a2c7
+https://github.com/user-attachments/assets/95ae7c90-8350-4659-bd32-966e2380ee06
 
 ![The console overview: payment volume, approval rate, requests waiting for a person](docs/screenshots/overview.png)
 
@@ -31,6 +31,7 @@ https://github.com/user-attachments/assets/8e10c3db-2ee9-416f-b06f-e2a3a870a2c7
 - Onboarding with risk tiers: a connected account starts in one of two flows, simulated checks set its tier, and the tier sets its payment limit and how long its funds take to settle. Flagged accounts wait for a person.
 - An onboarding experiment on simulated accounts, with the metric, guardrail, sample size and decision rule fixed before the run.
 - An MCP server that lets an AI agent work through a restricted key: read payments and balances, refund inside its limits, and ask for the rest.
+- Agent runs: each request given to the agent is recorded with every API call its key made and what it answered. The steps come from the API's request log, not from the agent's own account.
 - A console for developers and operations: overview, payments with their ledger lines and webhook deliveries, refunds, accounts with balances, payouts and onboarding, the experiment, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
 
 ## Run it
@@ -65,6 +66,20 @@ uv run python server.py
 ```
 
 The agent gets eight tools and the permissions of its key, nothing more. It refunds up to $50.00 on its own and $200.00 in 24 hours. Anything above that, and every payout, shows up in the console under Approvals. The server refuses to start work with a secret key.
+
+### See the agent work
+
+With the API running and seeded, this gives the agent the three requests the demo data was written for. It calls the Anthropic API (set `ANTHROPIC_API_KEY`, or put it in `evals/.env.local`) and costs a few cents:
+
+```
+cd evals
+uv sync
+uv run python live.py --demo
+```
+
+Each run then shows in the console under Agent: the request, the calls, the answer. Pass your own request in quotes instead of `--demo` to try another.
+
+![One agent run: the request, the API calls its key made, and what it said](docs/screenshots/agent-run.png)
 
 ## Evals
 
