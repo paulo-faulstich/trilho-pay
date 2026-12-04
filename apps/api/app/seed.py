@@ -22,7 +22,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import auth, db, events, ids, payments
+from . import auth, db, events, ids, onboarding, payments
 from .ids import new_id
 
 STUDIOS = [
@@ -126,6 +126,35 @@ def main() -> None:
                     payments.create_payout(conn, key, account=account_id, amount=None)
                 except Exception:
                     pass  # nothing available for this studio yet
+
+    # Onboarding: the six studios are verified, and three newer sign-ups show the other states.
+    profile = {"business_type": "fitness_studio", "years_operating": 5, "expected_monthly_volume": 1_800_000,
+               "sells_prepaid": True, "website": "https://studio.example"}
+    for account_id, _, joined in accounts:
+        ids.set_clock(joined + timedelta(minutes=3))
+        conn.execute("UPDATE accounts SET status = 'onboarding', flow = 'upfront' WHERE id = ?", (account_id,))
+        onboarding.submit(conn, account_id, profile)
+    newcomers = [
+        ("Lumen Hot Yoga", "upfront", 30, profile | {"years_operating": 0, "expected_monthly_volume": 7_500_000}),
+        ("Fieldhouse Athletics", "pay_first", 9, None),
+        ("Lucky Spin Lounge", "upfront", 50, profile | {"business_type": "gambling", "sells_prepaid": False}),
+    ]
+    for name, flow, hours_ago, details in newcomers:
+        ids.set_clock(end - timedelta(hours=hours_ago))
+        account_id = new_id("acct")
+        conn.execute(
+            "INSERT INTO accounts (id, name, created_at, status, flow) VALUES (?, ?, ?, 'onboarding', ?)",
+            (account_id, name, ids.now(), flow),
+        )
+        events.emit(conn, "account.created", {"id": account_id, "object": "account", "name": name, "created_at": ids.now()})
+        if details:
+            ids.set_clock(end - timedelta(hours=hours_ago - 1))
+            onboarding.submit(conn, account_id, details)
+        else:   # pay-first: already taking payments under the cap, not verified yet
+            for minutes, (description, amount) in ((20, ("Open gym", 2000)), (95, ("Team session", 12000)), (260, ("Open gym", 2000))):
+                ids.set_clock(end - timedelta(hours=hours_ago) + timedelta(minutes=minutes))
+                payments.create_payment(conn, key, account=account_id, amount=amount, currency="usd",
+                                        payment_method="pm_test_approved", description=description, metadata={})
 
     # Two requests from the agent, waiting for a person.
     ids.set_clock(end - timedelta(minutes=42))

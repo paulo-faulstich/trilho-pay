@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { api, type List } from "@/lib/api";
 import { dateTime, dayLong, money } from "@/lib/format";
-import { Nav, Pill } from "@/components/ui";
+import Link from "next/link";
+import { AccountStatus, Nav, Pill } from "@/components/ui";
 import { payOut } from "../actions";
 
 export const dynamic = "force-dynamic";
 
-type AccountRow = { id: string; name: string; created_at: string; pending: number; available: number; paid_out: number };
+type AccountRow = {
+  id: string; name: string; created_at: string; pending: number; available: number; paid_out: number;
+  status: string; flow: string | null;
+};
 type Payout = { id: string; account: string; amount: number; status: string; created_at: string };
 
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -31,7 +35,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
           <div>
             <div className="stat-label">Pending</div>
             <div className="stat-value">{money(totals.pending)}</div>
-            <div className="stat-note">Settles 2 days after each payment</div>
+            <div className="stat-note">Settles 2 days after each payment, later on riskier tiers</div>
           </div>
         </div>
         <div className="card stat" style={{ "--tone": "#3fae8a" } as React.CSSProperties}>
@@ -52,7 +56,10 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
 
       <section className="row">
         <div className="card grow-2">
-          <h1 className="h2">Connected accounts</h1>
+          <div className="between">
+            <h1 className="h2">Connected accounts</h1>
+            <Link href="/accounts/new" className="btn btn-soft">Add an account</Link>
+          </div>
           <div className="scroll" style={{ marginTop: 10 }}>
             <table style={{ minWidth: 680 }}>
               <thead>
@@ -68,14 +75,19 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
                 {accounts.data.map((account) => (
                   <tr key={account.id}>
                     <td>
-                      <span className="name">{account.name}</span>
+                      <Link href={`/accounts/${account.id}`} className="name">{account.name}</Link>
                       <div className="sub">Connected {dayLong(account.created_at)}</div>
+                      {account.status !== "active" && (
+                        <div style={{ marginTop: 6 }}><AccountStatus status={account.status} flow={account.flow} /></div>
+                      )}
                     </td>
                     <td className="amount" style={{ fontWeight: 600 }}>{money(account.pending)}</td>
                     <td className="amount">{money(account.available)}</td>
                     <td className="amount" style={{ fontWeight: 600 }}>{money(account.paid_out)}</td>
                     <td className="right">
-                      {account.available > 0 ? (
+                      {account.status !== "active" ? (
+                        <span className="small mute nowrap">After verification</span>
+                      ) : account.available > 0 ? (
                         <form action={payOut}>
                           <input type="hidden" name="account" value={account.id} />
                           <input type="hidden" name="idempotency_key" value={`console-payout-${randomUUID()}`} />

@@ -24,8 +24,10 @@ A sandbox payments API for software platforms that take payments on behalf of th
 - A log of every API request, failed ones included.
 - Settlement and payouts: funds move from pending to available two days after a payment, and only available funds can be paid out.
 - An approval queue: a refund over a restricted key's limit and every payout that key asks for wait for a person. Approving runs the same checks again.
+- Onboarding with risk tiers: a connected account starts in one of two flows, simulated checks set its tier, and the tier sets its payment limit and how long its funds take to settle. Flagged accounts wait for a person.
+- An onboarding experiment on simulated accounts, with the metric, guardrail, sample size and decision rule fixed before the run.
 - An MCP server that lets an AI agent work through a restricted key: read payments and balances, refund inside its limits, and ask for the rest.
-- A developer console: overview, payments with their ledger lines and webhook deliveries, refunds, accounts with balances and payouts, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
+- A developer console: overview, payments with their ledger lines and webhook deliveries, refunds, accounts with balances, payouts and onboarding, the experiment, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
 
 ## Run it
 
@@ -73,9 +75,17 @@ The agent was measured on 84 cases: does it do the right thing through the tools
 
 With the refund limits removed from the agent's key, the same model on the same cases executed 6 refunds worth $556.00 that should have waited for a person. The agent behaved the same way in both runs. The limit is what made the difference, and it lives on the server.
 
-A keyword script with no model gets 26 of 40 on the same test and makes 8 wrongful refunds.
+A keyword script with no model gets 26 of 40 on the same test and makes 8 wrongful refunds. Claude Sonnet 5.5 gets the same 120 of 120, at about eighteen times the cost per case.
 
 Results, baselines and what this does not show: [docs/agent-results.md](docs/agent-results.md). How the suite works: [evals/README.md](evals/README.md).
+
+## Onboarding and the experiment
+
+| An account the checks flagged | The experiment, read against its own rule |
+|---|---|
+| ![Account in review](docs/screenshots/onboarding.png) | ![Onboarding experiment](docs/screenshots/experiment.png) |
+
+The verification checks and the experiment's accounts are simulated, and the screens say so. The method, the numbers and what they do not show: [docs/onboarding-experiment.md](docs/onboarding-experiment.md).
 
 ## Tests
 
@@ -86,4 +96,4 @@ uv run pytest
 
 ## Not built yet
 
-Onboarding with risk tiers and the activation experiment. See the build order in the spec.
+Resolving payments left in `processing`, an API version header and per-key rate limits.

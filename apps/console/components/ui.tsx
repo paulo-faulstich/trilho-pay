@@ -31,6 +31,7 @@ const LINKS = [
   { href: "/developers/keys", label: "API keys", match: "/developers/keys" },
   { href: "/developers/webhooks", label: "Webhooks", match: "/developers/webhooks" },
   { href: "/developers/logs", label: "Logs", match: "/developers/logs" },
+  { href: "/experiment", label: "Experiment" },
 ];
 
 export function Nav({ active, action, waiting }: { active: string; action?: React.ReactNode; waiting?: number }) {
@@ -61,4 +62,17 @@ export function Notice({ children }: { children: React.ReactNode }) {
       {children}
     </div>
   );
+}
+
+export function AccountStatus({ status, flow }: { status: string; flow?: string | null }) {
+  switch (status) {
+    case "active":
+      return <Pill tone="ok">Verified</Pill>;
+    case "review":
+      return <Pill tone="warn">Needs your review</Pill>;
+    case "restricted":
+      return <Pill tone="bad">Restricted</Pill>;
+    default:
+      return <Pill tone="info">{flow === "pay_first" ? "Taking payments, not verified" : "Onboarding"}</Pill>;
+  }
 }

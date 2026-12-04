@@ -183,6 +183,11 @@ ADDED_COLUMNS = [
     ("refunds", "approval_id", "TEXT"),
     ("payouts", "approval_id", "TEXT"),
     ("request_logs", "run_id", "TEXT"),
+    ("accounts", "status", "TEXT"),
+    ("accounts", "risk_tier", "TEXT"),
+    ("accounts", "flow", "TEXT"),
+    ("accounts", "onboarding", "TEXT"),
+    ("accounts", "verified_at", "TEXT"),
 ]
 
 

@@ -6,7 +6,7 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from . import events, ledger, processor
+from . import events, ledger, onboarding, processor
 from .auth import Key
 from .errors import ApiError, invalid, not_found
 from .ids import new_id, now
@@ -89,8 +89,10 @@ def create_payment(
             "Unknown test payment method. Use one of: " + ", ".join(sorted(processor.OUTCOMES)),
             "payment_method",
         )
-    if conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account,)).fetchone() is None:
+    account_row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account,)).fetchone()
+    if account_row is None:
         raise not_found("account", account)
+    onboarding.check_can_take_payment(conn, account_row, amount)
 
     payment_id = new_id("pay")
     fee = platform_fee(amount) if outcome.status != "failed" else 0
@@ -232,21 +234,27 @@ SETTLEMENT_DELAY = timedelta(days=2)
 def settle_due(conn: sqlite3.Connection, now_dt: datetime | None = None) -> int:
     """Move what each payment still owes its merchant from pending to available.
 
-    Runs two days after the payment. Each payment settles exactly once. If
+    Runs two days after the payment, or later for a riskier tier. Each payment settles exactly once. If
     refunds already took more than the merchant's share (the fee is not
     returned), the shortfall moves too, so pending ends at zero for it.
     """
     now_dt = now_dt or datetime.now(timezone.utc)
-    cutoff = (now_dt - SETTLEMENT_DELAY).isoformat(timespec="milliseconds")
-    due = conn.execute(
+    candidates = conn.execute(
         """
-        SELECT id, account_id, amount, fee, amount_refunded FROM payments
-        WHERE settled_at IS NULL AND created_at <= ?
-          AND status IN ('succeeded', 'partially_refunded', 'refunded')
-        ORDER BY seq
+        SELECT p.id, p.account_id, p.amount, p.fee, p.amount_refunded, p.created_at, a.risk_tier
+        FROM payments p JOIN accounts a ON a.id = p.account_id
+        WHERE p.settled_at IS NULL AND p.created_at <= ?
+          AND p.status IN ('succeeded', 'partially_refunded', 'refunded')
+        ORDER BY p.seq
         """,
-        (cutoff,),
+        ((now_dt - SETTLEMENT_DELAY).isoformat(timespec="milliseconds"),),
     ).fetchall()
+    # A riskier tier waits longer before its money becomes available.
+    due = [
+        row for row in candidates
+        if datetime.fromisoformat(row["created_at"])
+        <= now_dt - timedelta(days=onboarding.TIERS[row["risk_tier"] or "standard"]["settlement_days"])
+    ]
     stamp = now_dt.isoformat(timespec="milliseconds")
     for row in due:
         owed = row["amount"] - row["fee"] - row["amount_refunded"]
@@ -287,8 +295,14 @@ def create_payout(
     """Send an account's available balance to its bank. The bank is simulated,
     so a payout is paid as soon as it is created. A restricted key never sends
     one alone: its request waits for a person."""
-    if conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account,)).fetchone() is None:
+    account_row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account,)).fetchone()
+    if account_row is None:
         raise not_found("account", account)
+    if onboarding.status_of(account_row) != "active":
+        raise ApiError(
+            403, "account_error", "account_not_verified",
+            f"This account is {onboarding.status_of(account_row)}. Payouts wait until it is verified.", "account",
+        )
     available = ledger.credit_balance(conn, ledger.merchant_available(account))
     if amount is None:
         amount = available

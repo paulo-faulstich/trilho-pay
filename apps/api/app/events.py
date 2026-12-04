@@ -15,6 +15,7 @@ from .ids import new_id, now
 
 EVENT_TYPES = {
     "account.created",
+    "account.updated",
     "payment.succeeded",
     "payment.failed",
     "refund.created",

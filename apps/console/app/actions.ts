@@ -124,3 +124,56 @@ export async function decideApproval(formData: FormData) {
   revalidatePath("/approvals");
   redirect("/approvals");
 }
+
+export async function createAccount(formData: FormData) {
+  let id: string;
+  try {
+    const account = await api<{ id: string }>("/v1/accounts", {
+      method: "POST",
+      body: JSON.stringify({ name: String(formData.get("name") || "").trim(), flow: String(formData.get("flow")) }),
+    });
+    id = account.id;
+  } catch (error) {
+    if (error instanceof ApiError) back("/accounts/new", { error: error.message });
+    throw error;
+  }
+  redirect(`/accounts/${id}`);
+}
+
+export async function submitOnboarding(formData: FormData) {
+  const account = String(formData.get("account"));
+  const path = `/accounts/${account}`;
+  try {
+    await api(`/v1/accounts/${account}/onboarding`, {
+      method: "POST",
+      body: JSON.stringify({
+        business_type: String(formData.get("business_type")),
+        years_operating: Number(formData.get("years_operating") || 0),
+        expected_monthly_volume: Math.round(Number(formData.get("expected_monthly_volume") || 0) * 100),
+        sells_prepaid: formData.get("sells_prepaid") === "on",
+        website: String(formData.get("website") || "").trim() || null,
+      }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError) back(path, { error: error.message });
+    throw error;
+  }
+  revalidatePath(path);
+  redirect(path);
+}
+
+export async function reviewAccount(formData: FormData) {
+  const account = String(formData.get("account"));
+  const path = `/accounts/${account}`;
+  try {
+    await api(`/v1/accounts/${account}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approve: formData.get("decision") === "approve" }),
+    });
+  } catch (error) {
+    if (error instanceof ApiError) back(path, { error: error.message });
+    throw error;
+  }
+  revalidatePath(path);
+  redirect(path);
+}

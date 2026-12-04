@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import auth, db, events, idempotency, ledger, overview, payments, webhooks
+from . import auth, db, events, experiment, idempotency, ledger, onboarding, overview, payments, webhooks
 from .errors import ApiError, error_body, invalid, not_found
 from .ids import new_id, now
 
@@ -182,6 +182,23 @@ class KeyCreate(BaseModel):
 
 class AccountCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
+    flow: str | None = Field(
+        default=None,
+        description="upfront or pay_first starts onboarding. Leave it out to create an account that is active at once, "
+                    "which is handy in the sandbox.",
+    )
+
+
+class OnboardingDetails(BaseModel):
+    business_type: str
+    years_operating: int = Field(ge=0, le=200)
+    expected_monthly_volume: int = Field(ge=0, description="In cents.")
+    sells_prepaid: bool = False
+    website: str | None = Field(default=None, max_length=300)
+
+
+class ReviewDecision(BaseModel):
+    approve: bool
 
 
 class PaymentCreate(BaseModel):
@@ -255,8 +272,7 @@ def revoke_api_key(key_id: str, conn: Conn, key: CurrentKey):
     return auth.public(conn.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone())
 
 
-def account_json(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "object": "account", "name": row["name"], "created_at": row["created_at"]}
+account_json = onboarding.account_json
 
 
 @app.post("/v1/accounts", status_code=201, tags=["Accounts"])
@@ -264,9 +280,11 @@ def create_account(body: AccountCreate, conn: Conn, key: CurrentKey):
     """Create a connected account for one of the platform's merchants."""
     auth.require_secret(key)
     account_id = new_id("acct")
+    if body.flow is not None and body.flow not in onboarding.FLOWS:
+        raise invalid("unknown_flow", "flow is upfront or pay_first.", "flow")
     conn.execute(
-        "INSERT INTO accounts (id, name, created_at) VALUES (?, ?, ?)",
-        (account_id, body.name, now()),
+        "INSERT INTO accounts (id, name, created_at, status, flow) VALUES (?, ?, ?, ?, ?)",
+        (account_id, body.name, now(), "onboarding" if body.flow else None, body.flow),
     )
     account = account_json(conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone())
     events.emit(conn, "account.created", account)
@@ -636,3 +654,41 @@ def approve_request(approval_id: str, conn: Conn, key: CurrentKey):
 @app.post("/v1/approvals/{approval_id}/reject", tags=["Approvals"])
 def reject_request(approval_id: str, conn: Conn, key: CurrentKey):
     return decide(conn, key, approval_id, False)
+
+
+# ---------------------------------------------------------------- onboarding and the experiment
+
+@app.get("/v1/accounts/{account_id}", tags=["Accounts"])
+def get_account(account_id: str, conn: Conn, key: CurrentKey):
+    """An account with its status, risk tier, limits and the checks behind them."""
+    auth.require(key, "accounts:read")
+    row = conn.execute("SELECT * FROM accounts WHERE id = ?", (account_id,)).fetchone()
+    if row is None:
+        raise not_found("account", account_id)
+    return account_json(row) | {
+        "pending": ledger.credit_balance(conn, ledger.merchant_pending(account_id)),
+        "available": ledger.credit_balance(conn, ledger.merchant_available(account_id)),
+    }
+
+
+@app.post("/v1/accounts/{account_id}/onboarding", tags=["Accounts"])
+def submit_onboarding(account_id: str, body: OnboardingDetails, conn: Conn, key: CurrentKey):
+    """Send the merchant's details. Simulated checks set the risk tier, and the tier sets the limits."""
+    auth.require_secret(key)
+    if body.business_type not in onboarding.BUSINESS_TYPES:
+        raise invalid("unknown_business_type", "business_type is one of: " + ", ".join(onboarding.BUSINESS_TYPES), "business_type")
+    return onboarding.submit(conn, account_id, body.model_dump())
+
+
+@app.post("/v1/accounts/{account_id}/review", tags=["Accounts"])
+def review_account(account_id: str, body: ReviewDecision, conn: Conn, key: CurrentKey):
+    """A person approves or restricts an account the checks flagged."""
+    auth.require_secret(key)
+    return onboarding.decide(conn, account_id, body.approve)
+
+
+@app.get("/v1/experiments/onboarding", tags=["Console"])
+def onboarding_experiment(key: CurrentKey, conn: Conn):
+    """The onboarding A/B test, on simulated accounts. Same seed, same result."""
+    auth.require_secret(key)
+    return experiment.report()
