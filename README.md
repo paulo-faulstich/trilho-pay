@@ -6,6 +6,10 @@ A sandbox payments API for software platforms that take payments on behalf of th
 
 **Status: in progress.** Simulated rails only. No real money moves, no card data is accepted, and nothing here connects to a card network or a bank. The full plan is in [docs/spec.md](docs/spec.md).
 
+Walkthrough of the console on demo data, about two and a half minutes: payments and the ledger, onboarding and the experiment, then the agent's limits and what it measured.
+
+[![Walkthrough of the console](docs/media/walkthrough.jpg)](docs/media/walkthrough.mp4)
+
 ![The console overview: payment volume, approval rate, requests waiting for a person](docs/screenshots/overview.png)
 
 | A payment and the ledger lines behind it | What the agent asked for and may not do alone |
