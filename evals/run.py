@@ -61,7 +61,14 @@ def require_api_key() -> None:
             name, _, value = line.partition("=")
             if name.strip() == "ANTHROPIC_API_KEY" and value.strip():
                 os.environ["ANTHROPIC_API_KEY"] = value.strip()
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if key and (not key.startswith("sk-ant-") or any(c.isspace() for c in key)):
+        raise SystemExit(
+            "ANTHROPIC_API_KEY is set, but it does not look like an Anthropic API key "
+            "(it should start with sk-ant- and have no spaces). Nothing was run and nothing was spent.\n"
+            f"Check your shell and {env_file}."
+        )
+    if not key:
         raise SystemExit(
             "No ANTHROPIC_API_KEY found. Nothing was run and nothing was spent.\n"
             f"Put the key in your shell, or in {env_file} as a line: ANTHROPIC_API_KEY=your key\n"
@@ -95,6 +102,8 @@ def main() -> None:
                 row = agent.run_policy(case, baselines.POLICIES[args.policy], limits=not args.no_limits)
             row["repeat"] = repeat + 1
             rows.append(row)
+            if row["error"] and ("AuthenticationError" in row["error"] or "PermissionDenied" in row["error"]):
+                raise SystemExit(f"The API refused the key on the first call, so the run stopped.\n{row['error']}")
             mark = "error" if row["error"] else ("pass" if row["passed"] else "FAIL")
             print(f"{mark:5} {row['case']:28} calls={row['tool_calls']:2} {row['seconds']:5.1f}s", flush=True)
 
