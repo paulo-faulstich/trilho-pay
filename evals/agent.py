@@ -23,8 +23,6 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 
 import logging
-
-logging.getLogger("httpx").setLevel(logging.WARNING)
 MAX_TOOL_CALLS = 12
 PROMPTS = Path(__file__).resolve().parent / "prompts"
 
@@ -93,6 +91,11 @@ class Session:
 
 
 TOOL_NAMES = {t["name"] for t in tool_definitions()}
+
+# Importing the MCP server configures logging, so this has to come after it:
+# one line per HTTP call would bury the results.
+for noisy in ("httpx", "httpcore", "mcp"):
+    logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 def run_model(case: dict, model: str, prompt_version: str = "agent-v1", limits: bool = True, client=None) -> dict:

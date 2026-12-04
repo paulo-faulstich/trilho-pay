@@ -81,7 +81,7 @@ def main() -> None:
     who = parser.add_mutually_exclusive_group(required=True)
     who.add_argument("--model", help="A Claude model id, for example claude-haiku-5-5")
     who.add_argument("--policy", choices=sorted(baselines.POLICIES), help="A baseline with no model")
-    parser.add_argument("--split", choices=["dev", "test"], default="dev")
+    parser.add_argument("--split", choices=["dev", "test", "stress"], default="dev")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--prompt", default="agent-v1")
     parser.add_argument("--no-limits", action="store_true", help="Ablation: remove the agent key's refund limits")

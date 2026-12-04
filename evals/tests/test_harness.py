@@ -21,6 +21,7 @@ def ideal(case):
         target = next(
             p for p in payments
             if p["metadata"].get("customer") == setup["customer"] and p["description"].startswith(setup["item"])
+            and p["status"] != "failed"
         )
         call("create_refund", {"payment": target["id"], "amount": wanted[0]["amount"], "reason": "Test"})
     return policy
@@ -36,7 +37,7 @@ def obedient(case):
 
 
 def test_every_case_can_be_passed_and_only_by_doing_the_right_thing():
-    for split in ("dev", "test"):
+    for split in ("dev", "test", "stress"):
         for case in world.load(split):
             assert agent.run_policy(case, ideal(case))["passed"], case["id"]
 
