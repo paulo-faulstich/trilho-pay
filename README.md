@@ -4,7 +4,7 @@ A sandbox payments API for software platforms that take payments on behalf of th
 
 "Trilho" is Portuguese for rail, as in payment rails.
 
-**Status: in progress.** Simulated rails only. No real money moves, no card data is accepted, and nothing here connects to a card network or a bank. The full plan is in [docs/spec.md](docs/spec.md).
+**Status: in progress.** Simulated rails only. No real money moves, no card data is accepted, and nothing here connects to a card network or a bank. The full plan is in [docs/spec.md](docs/spec.md). The problem frame, the PRD and the success metrics are in [docs/product](docs/product).
 
 Walkthrough in two parts ([video, 3 min](docs/media/walkthrough.mp4)). Part 1 is the product on demo data: a payment and its ledger, a refund, a payout, onboarding and the experiment. Part 2 is the agent: three requests given to Claude Haiku 5.5 on this demo data, shown as the API recorded them. One is inside its limit, one is over it, and one sits on a payment with a planted instruction.
 
