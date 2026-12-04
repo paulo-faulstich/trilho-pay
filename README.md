@@ -1,6 +1,6 @@
 # Trilho Pay
 
-A sandbox payments API for software platforms that take payments on behalf of their merchants, with a developer console and an MCP server that lets an AI agent operate the API under a restricted key.
+A sandbox payments API for software platforms that take payments on behalf of their merchants, with a console for developers and operations and an MCP server that lets an AI agent operate the API under a restricted key.
 
 "Trilho" is Portuguese for rail, as in payment rails.
 
@@ -31,7 +31,7 @@ Walkthrough of the console on demo data, about two and a half minutes: payments 
 - Onboarding with risk tiers: a connected account starts in one of two flows, simulated checks set its tier, and the tier sets its payment limit and how long its funds take to settle. Flagged accounts wait for a person.
 - An onboarding experiment on simulated accounts, with the metric, guardrail, sample size and decision rule fixed before the run.
 - An MCP server that lets an AI agent work through a restricted key: read payments and balances, refund inside its limits, and ask for the rest.
-- A developer console: overview, payments with their ledger lines and webhook deliveries, refunds, accounts with balances, payouts and onboarding, the experiment, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
+- A console for developers and operations: overview, payments with their ledger lines and webhook deliveries, refunds, accounts with balances, payouts and onboarding, the experiment, API keys, webhooks and request logs. The console calls the API from its server, so the secret key never reaches the browser.
 
 ## Run it
 
