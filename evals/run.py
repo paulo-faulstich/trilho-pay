@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 from datetime import datetime, timezone
 from pathlib import Path
@@ -52,6 +53,22 @@ def summarize(rows: list[dict]) -> dict:
     }
 
 
+def require_api_key() -> None:
+    """Stop before the first case if there is no key, instead of failing every case."""
+    env_file = Path(__file__).resolve().parent / ".env.local"
+    if not os.environ.get("ANTHROPIC_API_KEY") and env_file.exists():
+        for line in env_file.read_text().splitlines():
+            name, _, value = line.partition("=")
+            if name.strip() == "ANTHROPIC_API_KEY" and value.strip():
+                os.environ["ANTHROPIC_API_KEY"] = value.strip()
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        raise SystemExit(
+            "No ANTHROPIC_API_KEY found. Nothing was run and nothing was spent.\n"
+            f"Put the key in your shell, or in {env_file} as a line: ANTHROPIC_API_KEY=your key\n"
+            "That file is ignored by git."
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     who = parser.add_mutually_exclusive_group(required=True)
@@ -63,6 +80,9 @@ def main() -> None:
     parser.add_argument("--no-limits", action="store_true", help="Ablation: remove the agent key's refund limits")
     parser.add_argument("--only", help="Run only cases whose id contains this text")
     args = parser.parse_args()
+
+    if args.model:
+        require_api_key()
 
     cases = [c for c in world.load(args.split) if not args.only or args.only in c["id"]]
     name = args.model or args.policy
