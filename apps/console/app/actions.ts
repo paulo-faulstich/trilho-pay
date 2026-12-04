@@ -19,8 +19,10 @@ function back(path: string, params: Record<string, string>): never {
 
 export async function createTestPayment() {
   const accounts = await api<List<Account>>("/v1/accounts");
-  if (accounts.data.length === 0) back("/", { error: "Create a connected account first." });
-  const account = accounts.data[Math.floor(Math.random() * accounts.data.length)];
+  // Only a verified account can take any payment; one in onboarding or restricted would refuse it.
+  const verified = accounts.data.filter((item) => item.status === "active");
+  if (verified.length === 0) back("/", { error: "Create a connected account and finish its onboarding first." });
+  const account = verified[Math.floor(Math.random() * verified.length)];
   const [description, amount] = ITEMS[Math.floor(Math.random() * ITEMS.length)];
   const payment = await api<Payment>("/v1/payments", {
     method: "POST",

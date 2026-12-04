@@ -35,7 +35,7 @@ export async function api<T>(path: string, init: RequestInit & { idempotencyKey?
 
 export type List<T> = { data: T[]; has_more: boolean };
 
-export type Account = { id: string; name: string; created_at: string };
+export type Account = { id: string; name: string; created_at: string; status: string };
 
 export type Payment = {
   id: string;

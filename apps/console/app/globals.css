@@ -44,12 +44,12 @@ h1, h2, p { margin: 0; }
 .right { text-align: right; }
 
 /* Navigation */
-.nav { border-radius: 99px; padding: 12px 14px 12px 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+.nav { border-radius: 99px; padding: 12px 14px 12px 22px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 800; font-size: 17px; letter-spacing: -0.01em; }
 .brand:hover { color: var(--ink); }
 .brand-mark { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #f59aa8, #5b4fe0); }
-.nav nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 420px; }
-.nav nav a { padding: 10px 16px; border-radius: 99px; font-size: 14px; font-weight: 500; color: var(--mute); }
+.nav nav { display: flex; flex-wrap: wrap; gap: 2px; flex: 1 1 420px; }
+.nav nav a { padding: 10px 12px; border-radius: 99px; font-size: 14px; font-weight: 500; color: var(--mute); }
 .nav nav a:hover { color: var(--ink); }
 .nav nav a[aria-current="page"] { font-weight: 700; color: var(--accent); background: var(--accent-soft); }
 .platform { font-size: 13px; font-weight: 600; color: var(--mute); }
