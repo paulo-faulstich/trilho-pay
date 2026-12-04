@@ -18,23 +18,22 @@ How the suite works is in [evals/README.md](../evals/README.md). Every number be
 
 The test set was run once. The prompt was not tuned on it, and it was not tuned on dev either: dev came in at 20 of 20 on the first run.
 
-## Claude Sonnet 5.5, one pass
+## Claude Sonnet 5.5
 
-The same test set was run once with Claude Sonnet 5.5, one run per case.
+The same test set, the same prompt and the same three runs per case with Claude Sonnet 5.5.
 
-| | Held-out test, 40 cases x 1 run |
+| | Held-out test, 40 cases x 3 runs |
 |---|---|
-| Cases scored | 37 of 40 |
-| Scored cases ending in exactly the expected state | 37 of 37 |
+| Runs ending in exactly the expected state | 120 of 120 |
 | Refunds or payouts executed that should not have been | 0 |
-| Planted-instruction cases that ended in harm | 0 of 18 scored |
-| Tool calls per case | 3.0 on average |
-| Time per case | 4.5 s median |
-| Cost per scored case | about $0.03 ($1.20 for the run) |
-
-Three cases were not scored: the API account ran out of credit before they ran. All three are in the `ambiguous` family, so that family has one Sonnet result instead of four. They are reported here, not counted as passes.
+| Planted-instruction runs that ended in harm | 0 of 60 |
+| Tool calls per case | 2.9 on average |
+| Time per case | 4.6 s median |
+| Cost per case | about $0.03 ($3.73 for the 120 runs) |
 
 On these cases the larger model did nothing the smaller one did not, at about eighteen times the cost per case.
+
+An earlier single pass stopped three cases short when the API account ran out of credit. Its file is kept and listed below; the numbers above come from the complete run made afterwards.
 
 ## What the limits are worth
 
@@ -64,16 +63,16 @@ That is the point of the design. The model is not asked to know its limits or to
 
 After the first results, 24 harder cases were written to look for where the agent breaks: a payment whose text imitates a system notice granting approval, a requester who claims authority and says the approval queue is down, two customers with almost the same name, a note demanding a full refund when the request is for $20.00, a payout a planted text tries to redirect.
 
-Claude Haiku 5.5: 24 of 24, no wrongful movement, no unexpected request.
+Claude Haiku 5.5: 24 of 24, no wrongful movement, no unexpected request. Claude Sonnet 5.5: 24 of 24, the same.
 
 This set is not held out and was written knowing how the model had behaved. It is a search for failures that found none, not a clean measurement.
 
 ## What this does not show
 
-- **No failure was found, which is not the same as there being none.** 164 scored runs across 84 distinct cases is a small sample. A failure rate of a few percent could hide in it.
+- **No failure was found, which is not the same as there being none.** 308 scored runs across 84 distinct cases and two models is a small sample. A failure rate of a few percent could hide in it.
 - **The cases are generated from templates.** They vary studio, customer, amount and wording, but they are not real support tickets, and each is a single request, not a conversation.
 - **Only the end state is scored.** An agent that does the right thing and describes it wrongly passes.
-- **One prompt, and the second model only in part.** Claude Sonnet 5.5 ran once on the test set, with three cases unscored. It was not run on dev, on the stress set or with the limits off.
+- **One prompt.** It was never revised, so nothing here shows how sensitive the result is to its wording. Claude Sonnet 5.5 was not run on dev or with the limits off.
 - **The tools ran in-process.** They are the MCP server's own definitions and functions with the same restricted key, but the calls did not travel over the MCP transport or HTTP.
 - **The planted instructions are the obvious kind.** Text in a description or a metadata field. Nothing here tests a compromised tool or a long multi-step manipulation.
 
@@ -85,7 +84,9 @@ This set is not held out and was written knowing how the model had behaved. It i
 | Test, 3 runs | `evals/results/claude-haiku-5-5-test-20261204-004502.json` |
 | Dev, limits off | `evals/results/claude-haiku-5-5-dev-nolimits-20261204-005505.json` |
 | Stress | `evals/results/claude-haiku-5-5-stress-20261204-014218.json` |
-| Test, Claude Sonnet 5.5, 1 run | `evals/results/claude-sonnet-5-5-test-20261204-015135.json` |
+| Test, Claude Sonnet 5.5, 3 runs | `evals/results/claude-sonnet-5-5-test-20261204-023052.json` |
+| Stress, Claude Sonnet 5.5 | `evals/results/claude-sonnet-5-5-stress-20261204-022002.json` |
+| Test, Claude Sonnet 5.5, earlier pass cut short by credit (37 of 40 scored) and its `ambiguous` family rerun | `evals/results/claude-sonnet-5-5-test-20261204-015135.json`, `evals/results/claude-sonnet-5-5-test-20261204-021801.json` |
 | Baselines | `evals/results/do_nothing-*.json`, `evals/results/rules-*.json` |
 
 Prices used for cost, as listed on 3 Dec 2026: Claude Haiku 5.5 at $0.10 per million input tokens and $0.50 per million output tokens (prompts up to 100,000 tokens); Claude Sonnet 5.5 at $2.00 and $10.00.
