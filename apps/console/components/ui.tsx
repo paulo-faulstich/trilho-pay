@@ -27,6 +27,7 @@ const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/payments", label: "Payments" },
   { href: "/accounts", label: "Accounts" },
+  { href: "/agent", label: "Agent" },
   { href: "/approvals", label: "Approvals" },
   { href: "/developers/keys", label: "API keys", match: "/developers/keys" },
   { href: "/developers/webhooks", label: "Webhooks", match: "/developers/webhooks" },

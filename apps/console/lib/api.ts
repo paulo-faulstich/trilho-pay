@@ -135,3 +135,14 @@ export async function accountNames(): Promise<Map<string, string>> {
   const accounts = await api<List<Account>>("/v1/accounts");
   return new Map(accounts.data.map((a) => [a.id, a.name]));
 }
+
+export type AgentStep = {
+  id: string; method: string; path: string; status: number; resource: string | null;
+  request_body: Record<string, unknown> | null; duration_ms: number; created_at: string;
+};
+
+export type AgentRun = {
+  id: string; task: string; model: string | null; summary: string | null; status: "running" | "finished";
+  api_key_name: string | null; calls: number; executed: number; waiting_for_approval: number; refused: number;
+  started_at: string; finished_at: string | null; steps?: AgentStep[];
+};

@@ -161,6 +161,18 @@ CREATE TABLE IF NOT EXISTS request_logs (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS request_logs_resource ON request_logs(resource_id);
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    api_key_id TEXT NOT NULL,
+    task TEXT NOT NULL,
+    model TEXT,
+    summary TEXT,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+);
 """
 
 

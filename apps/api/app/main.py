@@ -80,7 +80,9 @@ async def request_id_and_log(request: Request, call_next):
     state = request.state
     body = getattr(state, "log_body", None)
     row = (
-        state.request_id, request.method, request.url.path, response.status_code,
+        state.request_id, request.method,
+        request.url.path + (f"?{request.url.query}" if request.method == "GET" and request.url.query else ""),
+        response.status_code,
         getattr(state, "key_id", None), request.headers.get("Idempotency-Key"),
         1 if response.headers.get("Idempotent-Replayed") else 0,
         getattr(state, "resource_id", None),
@@ -692,3 +694,95 @@ def onboarding_experiment(key: CurrentKey, conn: Conn):
     """The onboarding A/B test, on simulated accounts. Same seed, same result."""
     auth.require_secret(key)
     return experiment.report()
+
+
+# ---------------------------------------------------------------- agent runs
+
+class AgentRunCreate(BaseModel):
+    task: str = Field(min_length=1, max_length=4000, description="The request the agent was given, word for word.")
+    model: str | None = Field(default=None, max_length=120)
+
+
+class AgentRunFinish(BaseModel):
+    summary: str = Field(max_length=4000, description="What the agent said when it stopped.")
+
+
+def agent_run_json(conn: sqlite3.Connection, row: sqlite3.Row, with_steps: bool = False) -> dict:
+    key = auth.key_by_id(conn, row["api_key_id"])
+    logs = conn.execute(
+        "SELECT * FROM request_logs WHERE run_id = ? AND path NOT LIKE '/v1/agent_runs%' ORDER BY seq", (row["id"],)
+    ).fetchall()
+    writes = [r for r in logs if r["method"] != "GET"]
+    body = {
+        "id": row["id"],
+        "object": "agent_run",
+        "task": row["task"],
+        "model": row["model"],
+        "summary": row["summary"],
+        "status": row["status"],
+        "api_key": row["api_key_id"],
+        "api_key_name": key.name if key else None,
+        "calls": len(logs),
+        # 201 is a change that happened; 202 is a request now waiting for a person.
+        "executed": sum(1 for r in writes if r["status"] == 201),
+        "waiting_for_approval": sum(1 for r in writes if r["status"] == 202),
+        "refused": sum(1 for r in writes if r["status"] >= 400),
+        "started_at": row["started_at"],
+        "finished_at": row["finished_at"],
+    }
+    if with_steps:
+        body["steps"] = [
+            {
+                "id": r["id"], "method": r["method"], "path": r["path"], "status": r["status"],
+                "resource": r["resource_id"], "request_body": json.loads(r["request_body"]) if r["request_body"] else None,
+                "duration_ms": r["duration_ms"], "created_at": r["created_at"],
+            }
+            for r in logs
+        ]
+    return body
+
+
+@app.post("/v1/agent_runs", status_code=201, tags=["Agent runs"])
+def start_agent_run(body: AgentRunCreate, conn: Conn, key: CurrentKey):
+    """Record that an agent started working on a request.
+
+    Whatever runs the agent calls this with the key the agent holds, then sends
+    the returned id as `Trilho-Run-Id` on every call. The steps of a run are
+    not reported by the agent: they are the request log, as the API saw it.
+    """
+    run_id = new_id("run")
+    conn.execute(
+        "INSERT INTO agent_runs (id, api_key_id, task, model, status, started_at) VALUES (?, ?, ?, ?, 'running', ?)",
+        (run_id, key.id, body.task, body.model, now()),
+    )
+    return agent_run_json(conn, conn.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone())
+
+
+@app.post("/v1/agent_runs/{run_id}/finish", tags=["Agent runs"])
+def finish_agent_run(run_id: str, body: AgentRunFinish, conn: Conn, key: CurrentKey):
+    """Record what the agent said when it stopped. Only the key that started the run can finish it."""
+    row = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+    if row is None or row["api_key_id"] != key.id:
+        raise not_found("agent run", run_id)
+    conn.execute(
+        "UPDATE agent_runs SET summary = ?, status = 'finished', finished_at = ? WHERE id = ?", (body.summary, now(), run_id)
+    )
+    return agent_run_json(conn, conn.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone())
+
+
+@app.get("/v1/agent_runs", tags=["Agent runs"])
+def list_agent_runs(conn: Conn, key: CurrentKey, limit: Annotated[int, Query(ge=1, le=100)] = 20):
+    """Agent runs, newest first."""
+    auth.require_secret(key)
+    rows = conn.execute("SELECT * FROM agent_runs ORDER BY seq DESC LIMIT ?", (limit + 1,)).fetchall()
+    return page(rows, limit, lambda r: agent_run_json(conn, r))
+
+
+@app.get("/v1/agent_runs/{run_id}", tags=["Agent runs"])
+def get_agent_run(run_id: str, conn: Conn, key: CurrentKey):
+    """One run: the request, every API call the agent's key made under it, and what the agent said."""
+    auth.require_secret(key)
+    row = conn.execute("SELECT * FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+    if row is None:
+        raise not_found("agent run", run_id)
+    return agent_run_json(conn, row, with_steps=True)
