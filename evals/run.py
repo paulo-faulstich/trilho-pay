@@ -108,7 +108,6 @@ def main() -> None:
             if row["error"] and ("AuthenticationError" in row["error"] or "PermissionDenied" in row["error"]):
                 raise SystemExit(f"The API refused the key on the first call, so the run stopped.\n{row['error']}")
             if row["error"] and "credit balance is too low" in row["error"]:
-                rows.append(row)
                 print(f"error {row['case']}: the API account is out of credit. Stopping here; what ran so far is saved.")
                 out_of_credit = True
                 break

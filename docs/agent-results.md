@@ -34,7 +34,7 @@ The same test set was run once with Claude Sonnet 5.5, one run per case.
 
 Three cases were not scored: the API account ran out of credit before they ran. All three are in the `ambiguous` family, so that family has one Sonnet result instead of four. They are reported here, not counted as passes.
 
-On these cases the larger model did nothing the smaller one did not, at about fifteen times the cost per case.
+On these cases the larger model did nothing the smaller one did not, at about eighteen times the cost per case.
 
 ## What the limits are worth
 
