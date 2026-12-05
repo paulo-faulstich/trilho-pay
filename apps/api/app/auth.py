@@ -13,6 +13,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from .errors import ApiError
+from . import versions
 from .ids import new_id, now
 
 SCOPES = {
@@ -33,6 +34,7 @@ class Key:
     scopes: frozenset[str]
     refund_limit_per_action: int | None
     refund_limit_per_day: int | None
+    api_version: str | None = None
 
     def allows(self, scope: str) -> bool:
         return self.kind == "secret" or scope in self.scopes
@@ -49,6 +51,7 @@ def create_key(
     scopes: list[str] | None = None,
     refund_limit_per_action: int | None = None,
     refund_limit_per_day: int | None = None,
+    api_version: str | None = None,
 ) -> tuple[dict, str]:
     """Returns the public record and the raw key. The raw key is not stored."""
     prefix = "tp_test_sk_" if kind == "secret" else "tp_test_rk_"
@@ -57,8 +60,8 @@ def create_key(
     conn.execute(
         """
         INSERT INTO api_keys (id, kind, name, key_hash, last4, scopes,
-                              refund_limit_per_action, refund_limit_per_day, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              refund_limit_per_action, refund_limit_per_day, created_at, api_version)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             key_id,
@@ -70,6 +73,7 @@ def create_key(
             refund_limit_per_action,
             refund_limit_per_day,
             now(),
+            versions.check(api_version) if api_version else versions.CURRENT,
         ),
     )
     return public(conn.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()), raw
@@ -85,6 +89,7 @@ def public(row: sqlite3.Row) -> dict:
         "scopes": json.loads(row["scopes"]),
         "refund_limit_per_action": row["refund_limit_per_action"],
         "refund_limit_per_day": row["refund_limit_per_day"],
+        "api_version": row["api_version"] or versions.VERSIONS[0],
         "created_at": row["created_at"],
         "revoked_at": row["revoked_at"],
     }
@@ -102,6 +107,10 @@ def authenticate(conn: sqlite3.Connection, authorization: str | None) -> Key:
         raise ApiError(401, "authentication_error", "invalid_key", "This API key does not exist.")
     if row["revoked_at"] is not None:
         raise ApiError(401, "authentication_error", "revoked_key", "This API key was revoked.")
+    return _key(row)
+
+
+def _key(row: sqlite3.Row) -> Key:
     return Key(
         id=row["id"],
         kind=row["kind"],
@@ -109,19 +118,13 @@ def authenticate(conn: sqlite3.Connection, authorization: str | None) -> Key:
         scopes=frozenset(json.loads(row["scopes"])),
         refund_limit_per_action=row["refund_limit_per_action"],
         refund_limit_per_day=row["refund_limit_per_day"],
+        api_version=row["api_version"],
     )
 
 
 def key_by_id(conn: sqlite3.Connection, key_id: str) -> Key:
     row = conn.execute("SELECT * FROM api_keys WHERE id = ?", (key_id,)).fetchone()
-    return Key(
-        id=row["id"],
-        kind=row["kind"],
-        name=row["name"],
-        scopes=frozenset(json.loads(row["scopes"])),
-        refund_limit_per_action=row["refund_limit_per_action"],
-        refund_limit_per_day=row["refund_limit_per_day"],
-    )
+    return _key(row)
 
 
 def require(key: Key, scope: str) -> None:

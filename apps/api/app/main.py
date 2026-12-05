@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import auth, db, events, experiment, idempotency, ledger, onboarding, overview, payments, webhooks
+from . import auth, db, events, experiment, idempotency, ledger, onboarding, overview, payments, ratelimit, versions, webhooks
 from .errors import ApiError, error_body, invalid, not_found
 from .ids import new_id, now
 
@@ -35,7 +35,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title="Trilho Pay API",
-    version="2026-12-01",
+    version=versions.CURRENT,
     description="Sandbox payments API for platforms. Simulated rails, no real money, no card data.",
 )
 
@@ -52,8 +52,9 @@ def write_request_log(row: tuple) -> None:
         conn.execute(
             """
             INSERT INTO request_logs (id, method, path, status, api_key_id, idempotency_key,
-                                      replayed, resource_id, request_body, duration_ms, created_at, run_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                      replayed, resource_id, request_body, duration_ms, created_at, run_id,
+                                      api_version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             row,
         )
@@ -75,6 +76,11 @@ async def request_id_and_log(request: Request, call_next):
     started = time.monotonic()
     response = await call_next(request)
     response.headers["Request-Id"] = request.state.request_id
+    response.headers[versions.HEADER] = getattr(request.state, "api_version", None) or versions.CURRENT
+    rate = getattr(request.state, "rate", None)
+    if rate is not None and rate.limit:
+        response.headers["RateLimit-Limit"] = str(rate.limit)
+        response.headers["RateLimit-Remaining"] = str(rate.remaining)
     if request.url.path.startswith(UNLOGGED):
         return response
     state = request.state
@@ -89,6 +95,7 @@ async def request_id_and_log(request: Request, call_next):
         json.dumps(body) if body is not None else None,
         int((time.monotonic() - started) * 1000), now(),
         (request.headers.get("Trilho-Run-Id") or "")[:80] or None,
+        getattr(state, "api_version", None),
     )
     # In a worker thread: waiting for the write lock must not stall the event loop.
     await run_in_threadpool(write_request_log, row)
@@ -97,7 +104,7 @@ async def request_id_and_log(request: Request, call_next):
 
 @app.exception_handler(ApiError)
 async def api_error(request: Request, exc: ApiError):
-    return JSONResponse(exc.body(request.state.request_id), status_code=exc.status)
+    return JSONResponse(exc.body(request.state.request_id), status_code=exc.status, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -136,10 +143,25 @@ Conn = Annotated[sqlite3.Connection, Depends(transaction, scope="function")]
 
 
 def current_key(
-    request: Request, conn: Conn, authorization: Annotated[str | None, Header()] = None
+    request: Request,
+    conn: Conn,
+    authorization: Annotated[str | None, Header()] = None,
+    trilho_version: Annotated[
+        str | None,
+        Header(alias=versions.HEADER, description="API version for this request. Defaults to the key's pinned version."),
+    ] = None,
 ) -> auth.Key:
     key = auth.authenticate(conn, authorization)
     request.state.key_id = key.id
+    rate = ratelimit.hit(key.id, key.kind)
+    request.state.rate = rate
+    if not rate.allowed:
+        raise ApiError(
+            429, "rate_limit_error", "rate_limited",
+            f"This key sent more than {rate.limit} requests in one second. Retry after {rate.retry_after} s.",
+            headers={"Retry-After": str(rate.retry_after)},
+        )
+    request.state.api_version = versions.resolve(trilho_version, key.api_version)
     return key
 
 
@@ -180,6 +202,7 @@ class KeyCreate(BaseModel):
     scopes: list[str] = Field(default_factory=list)
     refund_limit_per_action: int | None = Field(default=None, ge=0)
     refund_limit_per_day: int | None = Field(default=None, ge=0)
+    api_version: str | None = Field(default=None, description="Version to pin the key to. Defaults to the current one.")
 
 
 class AccountCreate(BaseModel):
@@ -249,7 +272,7 @@ def create_api_key(body: KeyCreate, conn: Conn, key: CurrentKey):
         raise invalid("unknown_scope", "Unknown scopes: " + ", ".join(unknown), "scopes")
     record, raw = auth.create_key(
         conn, "restricted", body.name, body.scopes,
-        body.refund_limit_per_action, body.refund_limit_per_day,
+        body.refund_limit_per_action, body.refund_limit_per_day, body.api_version,
     )
     return record | {"secret": raw}
 
@@ -406,6 +429,22 @@ def create_refund(request: Request, body: RefundCreate, conn: Conn, key: Current
     )
 
 
+class PaymentResolve(BaseModel):
+    outcome: str = Field(default="succeeded", description="succeeded or failed.")
+
+
+@app.post("/v1/test_helpers/payments/{payment_id}/resolve", tags=["Test helpers"])
+def resolve_payment(payment_id: str, body: PaymentResolve, conn: Conn, key: CurrentKey):
+    """Answer for the simulated processor now, instead of waiting for it.
+
+    A payment made with pm_test_processing_delay stays in processing until the
+    processor answers. The worker resolves it as succeeded after 30 seconds;
+    this call resolves it at once, either way, so both paths can be tested.
+    """
+    auth.require_secret(key)
+    return payments.resolve_payment(conn, payment_id, body.outcome)
+
+
 # ---------------------------------------------------------------- webhooks and events
 
 def endpoint_json(row: sqlite3.Row) -> dict:
@@ -553,6 +592,7 @@ def list_request_logs(
             "request_body": json.loads(r["request_body"]) if r["request_body"] else None,
             "duration_ms": r["duration_ms"],
             "run_id": r["run_id"],
+            "api_version": r["api_version"],
             "created_at": r["created_at"],
         }
 

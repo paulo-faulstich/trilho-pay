@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -108,16 +109,7 @@ def create_payment(
         ),
     )
     if outcome.status == "succeeded":
-        ledger.post(
-            conn,
-            "payment",
-            payment_id,
-            [
-                (ledger.CUSTOMER_FUNDS, "debit", amount),
-                (ledger.PLATFORM_FEES, "credit", fee),
-                (ledger.merchant_pending(account), "credit", amount - fee),
-            ],
-        )
+        _post_payment(conn, payment_id, account, amount, fee)
     body = payment_json(conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone())
     if outcome.status != "processing":
         events.emit(conn, f"payment.{outcome.status}", body)
@@ -133,6 +125,70 @@ def create_payment(
             }
         }
     return 201, body
+
+
+def _post_payment(conn: sqlite3.Connection, payment_id: str, account: str, amount: int, fee: int) -> None:
+    ledger.post(
+        conn,
+        "payment",
+        payment_id,
+        [
+            (ledger.CUSTOMER_FUNDS, "debit", amount),
+            (ledger.PLATFORM_FEES, "credit", fee),
+            (ledger.merchant_pending(account), "credit", amount - fee),
+        ],
+    )
+
+
+# ---------------------------------------------------------------- payments left in processing
+
+# How long the simulated processor takes to answer a payment it left in processing.
+PROCESSING_DELAY = timedelta(seconds=int(os.environ.get("TRILHO_PROCESSING_SECONDS", "30")))
+RESOLUTIONS = ("succeeded", "failed")
+
+
+def resolve_payment(conn: sqlite3.Connection, payment_id: str, outcome: str) -> dict:
+    """Give a payment in processing its final status.
+
+    No money moves while a payment is processing. If it succeeds, the ledger
+    lines are written now; if it fails, the fee is dropped and nothing is
+    written. Either way an event goes out, so an integration that waits for
+    the webhook learns the result without polling.
+    """
+    if outcome not in RESOLUTIONS:
+        raise invalid("unknown_outcome", "outcome is succeeded or failed.", "outcome")
+    row = conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone()
+    if row is None:
+        raise not_found("payment", payment_id)
+    if row["status"] != "processing":
+        raise invalid(
+            "payment_not_processing",
+            f"This payment is {row['status']}. Only a payment in processing can be resolved.",
+            "id",
+        )
+    if outcome == "succeeded":
+        conn.execute("UPDATE payments SET status = 'succeeded' WHERE id = ?", (payment_id,))
+        _post_payment(conn, payment_id, row["account_id"], row["amount"], row["fee"])
+    else:
+        conn.execute(
+            "UPDATE payments SET status = 'failed', fee = 0, decline_code = 'processing_failed' WHERE id = ?",
+            (payment_id,),
+        )
+    body = payment_json(conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone())
+    events.emit(conn, f"payment.{outcome}", body)
+    return body
+
+
+def resolve_processing_due(conn: sqlite3.Connection, now_dt: datetime | None = None) -> int:
+    """The simulated processor answers: every payment processing for longer than the delay succeeds."""
+    now_dt = now_dt or datetime.now(timezone.utc)
+    cutoff = (now_dt - PROCESSING_DELAY).isoformat(timespec="milliseconds")
+    due = conn.execute(
+        "SELECT id FROM payments WHERE status = 'processing' AND created_at <= ? ORDER BY seq", (cutoff,)
+    ).fetchall()
+    for row in due:
+        resolve_payment(conn, row["id"], "succeeded")
+    return len(due)
 
 
 def _refunded_by_key_last_day(conn: sqlite3.Connection, key_id: str) -> int:

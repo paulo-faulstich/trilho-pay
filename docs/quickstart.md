@@ -54,9 +54,18 @@ Run the same command again. You get the same payment back with the header `Idemp
 | `pm_test_declined_insufficient_funds` | 402, decline code `insufficient_funds` |
 | `pm_test_declined_do_not_honor` | 402, decline code `do_not_honor` |
 | `pm_test_timeout` | 402, decline code `processor_timeout` |
-| `pm_test_processing_delay` | Stays in `processing` |
+| `pm_test_processing_delay` | `processing`, then `succeeded` after 30 seconds |
 
 Use a new `Idempotency-Key` for each new payment.
+
+A payment in `processing` moves no money and cannot be refunded yet. Listen for `payment.succeeded` or `payment.failed` instead of polling. To see both endings without waiting, answer for the processor yourself:
+
+```
+curl -s -X POST http://127.0.0.1:8417/v1/test_helpers/payments/pay_your_payment_id/resolve \
+  -H "Authorization: Bearer $TRILHO_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"outcome": "failed"}'
+```
 
 ## 5. Refund part of it
 
@@ -119,5 +128,11 @@ curl -s -X POST http://127.0.0.1:8417/v1/api_keys \
 ```
 
 With this key, a refund of $50.00 or less goes through. A larger one answers 202 with an `approval_request`: nothing is refunded until a person approves it with `POST /v1/approvals/{id}/approve` or in the console. The same happens once the key has refunded $200.00 in 24 hours, however the refunds are split.
+
+## 8. Versions and rate limits
+
+Every response carries `Trilho-Version`, the API version that answered. Your key is pinned to the version current when you created it, so later changes do not break you; send `Trilho-Version: 2026-12-01` to ask for a version explicitly.
+
+A secret key can send 100 requests per second and a restricted key 25. Over that the API answers 429 with `Retry-After`. Responses carry `RateLimit-Limit` and `RateLimit-Remaining`. A write refused with 429 did nothing, so retry it with the same `Idempotency-Key`.
 
 The full reference is at http://127.0.0.1:8417/docs while the API is running.

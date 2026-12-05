@@ -13,8 +13,10 @@ class ApiError(Exception):
         code: str,
         message: str,
         param: str | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
+        self.headers = headers
         self.status = status
         self.type = type_
         self.code = code

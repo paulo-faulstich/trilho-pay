@@ -165,8 +165,19 @@ def delivery_json(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
     }
 
 
+def _in_transaction(conn: sqlite3.Connection, job: Callable[[sqlite3.Connection], int]) -> None:
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        job(conn)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+
 class Worker(threading.Thread):
-    """Sends due webhooks every second and settles due payments every 30. One thread is enough for a sandbox."""
+    """Sends due webhooks every second, resolves payments left in processing
+    every 5 and settles due payments every 30. One thread is enough for a sandbox."""
 
     def __init__(self, interval: float = 1.0) -> None:
         super().__init__(daemon=True, name="webhook-worker")
@@ -181,14 +192,10 @@ class Worker(threading.Thread):
             while not self._halt.is_set():
                 try:
                     deliver_due(conn)
+                    if tick % 5 == 0:
+                        _in_transaction(conn, payments.resolve_processing_due)
                     if tick % 30 == 0:
-                        conn.execute("BEGIN IMMEDIATE")
-                        try:
-                            payments.settle_due(conn)
-                            conn.execute("COMMIT")
-                        except BaseException:
-                            conn.execute("ROLLBACK")
-                            raise
+                        _in_transaction(conn, payments.settle_due)
                     tick += 1
                 except sqlite3.OperationalError:
                     pass  # database busy; try again on the next tick

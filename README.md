@@ -18,10 +18,12 @@ https://github.com/user-attachments/assets/95ae7c90-8350-4659-bd32-966e2380ee06
 
 ## What works today
 
-- Payments and refunds for connected accounts, with a simulated processor driven by test tokens.
+- Payments and refunds for connected accounts, with a simulated processor driven by test tokens. A payment the processor leaves in `processing` moves no money until it resolves: the worker resolves it after 30 seconds, or a test helper resolves it at once as succeeded or failed. Either way a webhook goes out.
 - A double-entry ledger. Balances are sums over ledger lines, never stored counters.
 - Idempotency on every request that moves money.
 - Secret and restricted API keys, stored hashed, with scopes and refund limits enforced on the server.
+- Dated API versions: each key is pinned to the version current when it was made, a `Trilho-Version` header can ask for another, and every response says which version answered.
+- Rate limits per key: 100 requests per second for a secret key, 25 for a restricted key. Over that, 429 with `Retry-After`; a refused write can be retried with the same `Idempotency-Key`.
 - Card numbers are rejected at the door.
 - Events for every state change, written in the same transaction as the change.
 - Signed webhooks with retries and backoff, a delivery log with every attempt, and resend.
@@ -115,4 +117,4 @@ uv run pytest
 
 ## Not built yet
 
-Resolving payments left in `processing`, an API version header and per-key rate limits.
+A second API version, so there is nothing yet to translate between versions. Rate limits are counted in memory, which holds for one API process; several processes would need a shared counter.

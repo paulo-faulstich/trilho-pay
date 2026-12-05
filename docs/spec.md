@@ -49,7 +49,7 @@ The question it tests: **can a payments API be handed to an AI agent without giv
 | `webhook_endpoints` | Where events are delivered |
 | `api_keys` | Secret and restricted keys |
 
-**Payment states:** a payment is created and confirmed in one call and lands in `succeeded`, `failed` or `processing`; `succeeded` → `partially_refunded` → `refunded`. A decline returns 402 with the failed payment inside the error.
+**Payment states:** a payment is created and confirmed in one call and lands in `succeeded`, `failed` or `processing`; `succeeded` → `partially_refunded` → `refunded`. A decline returns 402 with the failed payment inside the error. A payment in `processing` moves no money and cannot be refunded; it becomes `succeeded` (ledger lines written then) or `failed` (fee dropped, decline code `processing_failed`), with a `payment.succeeded` or `payment.failed` event. The simulated processor answers after 30 seconds with success; `POST /v1/test_helpers/payments/{id}/resolve` answers at once, either way.
 
 **Simulated processor.** A payment carries a test payment method token, never a card number. The token decides the outcome: `pm_test_approved`, `pm_test_declined_insufficient_funds`, `pm_test_declined_do_not_honor`, `pm_test_processing_delay`, `pm_test_timeout`. The API rejects any field that looks like a card number.
 
@@ -64,7 +64,7 @@ The question it tests: **can a payments API be handed to an AI agent without giv
 - **Idempotency:** `Idempotency-Key` header on every POST. Same key and same body returns the stored response. Same key and a different body returns 409. Keys expire after 24 hours.
 - **Errors:** one shape, `{type, code, message, param, request_id}`. Declines are 402 with the decline code.
 - **Lists:** cursor pagination, newest first.
-- **Versioning:** dated version in a header, pinned per key.
+- **Versioning:** dated version in a header, pinned per key. A key is pinned to the version current when it was created; `Trilho-Version` on a request overrides it; an unknown version is refused with 400 before anything happens. Every response carries the version that answered, and the request log records it.
 - **Every request is logged** with its request id, key, status and latency, and shown in the console.
 
 ## 6. Webhooks
@@ -85,7 +85,7 @@ The question it tests: **can a payments API be handed to an AI agent without giv
 | Refund by a restricted key, per action | $50 | Key policy, server |
 | Refunds by a restricted key, per day | $200 | Key policy, server |
 | Payout requested by a restricted key | Always needs approval | Approval queue |
-| Requests per key | 100 per minute | Server |
+| Requests per key | 100 per second for a secret key, 25 for a restricted key | Server: 429 with `Retry-After`, refused requests not counted |
 
 ## 8. Agent access (MCP)
 

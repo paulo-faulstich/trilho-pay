@@ -200,6 +200,8 @@ ADDED_COLUMNS = [
     ("accounts", "flow", "TEXT"),
     ("accounts", "onboarding", "TEXT"),
     ("accounts", "verified_at", "TEXT"),
+    ("api_keys", "api_version", "TEXT"),
+    ("request_logs", "api_version", "TEXT"),
 ]
 
 
