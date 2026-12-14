@@ -4,7 +4,7 @@
 
 [![Watch the 45-second consumer demo. An agent tries to renew a $120 yoga pass with a $50 spending limit.](docs/media/consumer.svg)](https://cdn.jsdelivr.net/gh/paulo-faulstich/trilho-pay@f798c04b6755834d15c2068ebff3a39b50225cf3/docs/media/consumer.mp4)
 
-[Watch the consumer demo (0:45)](https://cdn.jsdelivr.net/gh/paulo-faulstich/trilho-pay@f798c04b6755834d15c2068ebff3a39b50225cf3/docs/media/consumer.mp4) · [English captions](docs/media/consumer.en.srt) · [Download MP4](https://raw.githubusercontent.com/paulo-faulstich/trilho-pay/main/docs/media/consumer.mp4)
+[Watch the consumer demo (0:45)](https://cdn.jsdelivr.net/gh/paulo-faulstich/trilho-pay@f798c04b6755834d15c2068ebff3a39b50225cf3/docs/media/consumer.mp4)
 
 ## One pass, two decisions
 
