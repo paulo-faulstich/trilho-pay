@@ -4,9 +4,14 @@
 
 ## Consumer side · One pass, two decisions
 
+<details>
+<summary><picture><img src="docs/media/consumer.svg" width="95%" alt="Expand consumer checkout demo, 45 seconds with English narration"></picture></summary>
+
 **Consumer checkout · 0:45** · English narration
 
 https://github.com/user-attachments/assets/38bcf51f-f884-4563-a858-81cfa9bb6bb8
+
+</details>
 
 **Did I just pay twice?** If checkout freezes and I tap again, both requests carry the same reference. The second tap returns the original payment.
 
@@ -25,9 +30,14 @@ The video illustrates a scripted checkout simulation. It tests payment rules, no
 
 A merchant can delegate refunds to an agent through a restricted API key. The server checks each request against a $50 refund limit and a $200 daily cap. Payouts always require approval.
 
+<details>
+<summary><picture><img src="docs/media/merchant.svg" width="95%" alt="Expand merchant console demo, 3 minutes 4 seconds with on-screen captions and no audio"></picture></summary>
+
 **Merchant console · 3:04** · Silent with on-screen captions
 
 https://github.com/user-attachments/assets/8d5fad05-0275-4441-aeb8-598ab719ac4b
+
+</details>
 
 In **20 development cases** with Claude Haiku 5.5, removing the refund limits let six refunds totaling **$556** go through without the required approval. With the limits in place, none did.
 

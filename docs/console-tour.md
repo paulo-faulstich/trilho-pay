@@ -1,8 +1,13 @@
 # Merchant console tour
 
+<details>
+<summary><picture><img src="media/merchant.svg" width="95%" alt="Expand merchant console demo, 3 minutes 4 seconds with on-screen captions and no audio"></picture></summary>
+
 **Merchant console · 3:04** · Silent with on-screen captions
 
 https://github.com/user-attachments/assets/8d5fad05-0275-4441-aeb8-598ab719ac4b
+
+</details>
 
 Follow a payment from checkout to the ledger, then review refunds, payouts and onboarding. The second half shows how the API recorded three agent requests, including one above the refund limit.
 

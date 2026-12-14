@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="344" viewBox="0 0 1080 344" font-family="Arial, sans-serif">
+  <title>Watch a merchant delegate refunds with a $50 limit</title>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".4"><stop stop-color="#0c192c"/><stop offset="1" stop-color="#113f4a"/></linearGradient>
+    <linearGradient id="orb" x2=".6" y2="1"><stop stop-color="#9981ff"/><stop offset="1" stop-color="#ee92b7"/></linearGradient>
+  </defs>
+  <rect width="1080" height="344" fill="url(#night)" rx="22"/>
+  <g fill="none" stroke="#67d4c4" opacity=".14"><circle cx="838" cy="181" r="218"/><circle cx="838" cy="181" r="255"/><circle cx="838" cy="181" r="296"/></g>
+  <circle cx="58" cy="51" r="11" fill="url(#orb)"/>
+  <text x="80" y="58" fill="#d3f8ee" font-size="20" font-weight="bold" letter-spacing="2">TRILHO PAY</text>
+  <g fill="#fff" font-size="47" font-weight="bold"><text x="44" y="133">“Can you refund</text><text x="44" y="190">the class fee?”</text></g>
+  <rect x="46" y="237" width="277" height="62" rx="31" fill="#ecfff9"/>
+  <path d="M74 257v22l18-11z" fill="#16796c"/>
+  <text x="108" y="276" font-size="22" font-weight="bold" fill="#191838">Watch demo · 3:04</text>
+  <g transform="translate(622 40)">
+    <rect width="412" height="264" rx="22" fill="#fff"/>
+    <text x="28" y="46" font-size="23" font-weight="bold" fill="#1b1c38">Cadence Cycling</text>
+    <text x="28" y="78" font-size="20" fill="#595f76">Drop-in class</text>
+    <text x="384" y="62" text-anchor="end" font-size="35" font-weight="bold" fill="#1b1c38">$20</text>
+    <path d="M28 104h356" stroke="#dedfea"/>
+    <text x="28" y="147" font-size="21" fill="#51566b">Limit per refund</text>
+    <text x="384" y="147" text-anchor="end" font-size="23" font-weight="bold" fill="#5140c8">$50</text>
+    <rect x="26" y="175" width="360" height="62" rx="13" fill="#d9f6eb"/>
+    <text x="206" y="214" font-size="22" text-anchor="middle" font-weight="bold" fill="#115c4a">Refund issued by agent</text>
+  </g>
+</svg>
