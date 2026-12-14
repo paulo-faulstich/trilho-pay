@@ -1,6 +1,8 @@
 # Merchant console tour
 
-[Watch the walkthrough with on-screen captions (3:04, silent)](https://cdn.jsdelivr.net/gh/paulo-faulstich/trilho-pay@f798c04b6755834d15c2068ebff3a39b50225cf3/docs/media/walkthrough.mp4)
+**Merchant console · 3:04** · Silent with on-screen captions
+
+https://github.com/user-attachments/assets/8d5fad05-0275-4441-aeb8-598ab719ac4b
 
 Follow a payment from checkout to the ledger, then review refunds, payouts and onboarding. The second half shows how the API recorded three agent requests, including one above the refund limit.
 

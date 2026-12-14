@@ -2,11 +2,11 @@
 
 **When should an AI agent ask before it pays?** Trilho Pay is a payments sandbox for exploring that question from both sides of checkout. All transactions are simulated. No real money moves.
 
-[![Watch the 45-second consumer demo. An agent tries to renew a $120 yoga pass with a $50 spending limit.](docs/media/consumer.svg)](https://cdn.jsdelivr.net/gh/paulo-faulstich/trilho-pay@f798c04b6755834d15c2068ebff3a39b50225cf3/docs/media/consumer.mp4)
+## Consumer side · One pass, two decisions
 
-[Watch the consumer demo (0:45)](https://cdn.jsdelivr.net/gh/paulo-faulstich/trilho-pay@f798c04b6755834d15c2068ebff3a39b50225cf3/docs/media/consumer.mp4)
+**Consumer checkout · 0:45** · English narration
 
-## One pass, two decisions
+https://github.com/user-attachments/assets/38bcf51f-f884-4563-a858-81cfa9bb6bb8
 
 **Did I just pay twice?** If checkout freezes and I tap again, both requests carry the same reference. The second tap returns the original payment.
 
@@ -25,11 +25,15 @@ The video illustrates a scripted checkout simulation. It tests payment rules, no
 
 A merchant can delegate refunds to an agent through a restricted API key. The server checks each request against a $50 refund limit and a $200 daily cap. Payouts always require approval.
 
+**Merchant console · 3:04** · Silent with on-screen captions
+
+https://github.com/user-attachments/assets/8d5fad05-0275-4441-aeb8-598ab719ac4b
+
 In **20 development cases** with Claude Haiku 5.5, removing the refund limits let six refunds totaling **$556** go through without the required approval. With the limits in place, none did.
 
 In a separate held-out test, the agent reached the expected state in **120 of 120 runs** across 40 cases with limits enabled. These results cover simulated merchant tasks.
 
-[Evaluation results and limitations](docs/agent-results.md) · [Test design](evals/README.md) · [Merchant console tour (3:04)](docs/console-tour.md)
+[Evaluation results and limitations](docs/agent-results.md) · [Test design](evals/README.md) · [Console screenshots](docs/console-tour.md)
 
 ## Run it
 
