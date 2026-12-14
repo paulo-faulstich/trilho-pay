@@ -1,0 +1,41 @@
+1
+00:00:00,180 --> 00:00:04,980
+You tap Pay. Nothing happens. You tap again. Did you just pay twice?
+
+2
+00:00:05,350 --> 00:00:08,350
+Without a safeguard, you could be charged twice.
+
+3
+00:00:08,720 --> 00:00:13,850
+Here, both taps carry the same reference. The second one just brings back the first payment.
+
+4
+00:00:14,120 --> 00:00:16,850
+Two taps. One charge.
+
+5
+00:00:17,600 --> 00:00:20,620
+Now, what if an AI agent taps for you?
+
+6
+00:00:20,940 --> 00:00:24,800
+I ask my assistant, can you renew my yoga membership?
+
+7
+00:00:25,120 --> 00:00:28,420
+No limit? The full hundred and twenty dollars goes through.
+
+8
+00:00:28,760 --> 00:00:33,140
+With a $50 limit, the app waits for my approval.
+
+9
+00:00:33,300 --> 00:00:37,266
+For years, we've protected people
+from accidental payments.
+
+10
+00:00:37,267 --> 00:00:42,000
+Now we need to decide how much
+authority to give AI agents.
